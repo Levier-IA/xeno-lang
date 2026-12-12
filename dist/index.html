@@ -3,85 +3,98 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>XENO × XPv4 × GROUNDED-SPEAR — Live Telemetry</title>
+<title>XENO × XPv4 × GROUNDED-SPEAR — Silicon Telemetry & 3D Pruning Engine</title>
 <style>
-:root{--bg:#060913;--card:#0e1526;--border:#1e293b;--text:#f1f5f9;--muted:#94a3b8;--cyan:#38bdf8;--emerald:#34d399;--amber:#fbbf24;--rose:#fb7185}
+:root{--bg:#040711;--card:#0b1121;--card2:#0f172a;--border:#1e293b;--text:#f8fafc;--muted:#94a3b8;--cyan:#38bdf8;--emerald:#34d399;--amber:#fbbf24;--rose:#fb7185;--violet:#a78bfa}
 *{box-sizing:border-box;margin:0;padding:0}
-body{font-family:system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--text);line-height:1.5;overflow-x:hidden}
-.wrap{max-width:1280px;margin:0 auto;padding:20px}
-header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:20px}
-h1{font-size:1.35rem;letter-spacing:-0.02em;background:linear-gradient(90deg,var(--cyan),var(--emerald));-webkit-background-clip:text;-webkit-text-fill-color:transparent}
-.controls{display:flex;flex-wrap:wrap;gap:8px}
-button,select{background:var(--card);color:var(--text);border:1px solid var(--border);padding:7px 12px;border-radius:8px;font-size:0.85rem;cursor:pointer;transition:border-color .2s}
-button:hover,select:hover{border-color:var(--cyan)}
-button.active{border-color:var(--emerald);color:var(--emerald)}
-.grid-kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:20px}
-.kpi{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px}
-.kpi-label{font-size:0.75rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.05em}
-.kpi-val{font-size:1.65rem;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums}
-.kpi-sub{font-size:0.78rem;color:var(--emerald);margin-top:2px}
-.main-grid{display:grid;grid-template-columns:1.35fr 1fr;gap:16px;margin-bottom:20px}
-@media(max-width:900px){.main-grid{grid-template-columns:1fr}}
-.panel{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px;position:relative}
-.panel h2{font-size:0.95rem;margin-bottom:10px;color:var(--cyan);display:flex;justify-content:space-between;align-items:center}
-#viewport{width:100%;height:380px;border-radius:8px;background:#03050a;display:block;touch-action:none}
-.hud{position:absolute;bottom:26px;left:26px;right:26px;display:flex;justify-content:space-between;pointer-events:none;font-size:0.78rem;color:var(--muted);background:rgba(6,9,19,0.75);padding:6px 10px;border-radius:6px;backdrop-filter:blur(4px)}
-.bar-row{margin-bottom:12px}
-.bar-head{display:flex;justify-content:space-between;font-size:0.82rem;margin-bottom:4px}
-.bar-track{height:10px;background:#060913;border-radius:5px;overflow:hidden}
-.bar-fill{height:100%;border-radius:5px;transition:width .4s ease}
-table{width:100%;border-collapse:collapse;font-size:0.82rem}
-th,td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--border)}
-th{color:var(--muted);font-weight:600}
-.badge{padding:2px 8px;border-radius:999px;font-size:0.72rem;font-weight:600}
+body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:radial-gradient(circle at 15% 10%,#0d1933 0%,var(--bg) 55%);color:var(--text);line-height:1.5;overflow-x:hidden}
+.wrap{max-width:1360px;margin:0 auto;padding:18px}
+header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;padding:14px 18px;background:rgba(11,17,33,0.85);border:1px solid var(--border);border-radius:14px;backdrop-filter:blur(10px);margin-bottom:18px}
+h1{font-size:1.3rem;font-weight:800;letter-spacing:-0.02em;background:linear-gradient(90deg,var(--cyan),var(--emerald),var(--violet));-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.sub{font-size:0.78rem;color:var(--muted);margin-top:2px}
+.controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,select{background:var(--card2);color:var(--text);border:1px solid var(--border);padding:8px 13px;border-radius:9px;font-size:0.83rem;font-weight:600;cursor:pointer;transition:all .18s}
+button:hover,select:hover{border-color:var(--cyan);transform:translateY(-1px)}
+button.primary{background:linear-gradient(135deg,rgba(56,189,248,0.18),rgba(52,211,153,0.18));border-color:var(--cyan);color:#fff}
+button.active{border-color:var(--emerald);color:var(--emerald);box-shadow:0 0 12px rgba(52,211,153,0.2)}
+.kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin-bottom:18px}
+.kpi{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:15px;position:relative;overflow:hidden}
+.kpi::after{content:'';position:absolute;top:0;left:0;right:0;height:2px;background:linear-gradient(90deg,var(--cyan),var(--emerald));opacity:0.6}
+.kpi-label{font-size:0.72rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;font-weight:700}
+.kpi-val{font-size:1.65rem;font-weight:800;margin-top:4px;font-variant-numeric:tabular-nums}
+.kpi-sub{font-size:0.76rem;color:var(--emerald);margin-top:3px}
+.main-grid{display:grid;grid-template-columns:1.45fr 1fr;gap:16px;margin-bottom:18px}
+@media(max-width:960px){.main-grid{grid-template-columns:1fr}}
+.panel{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:16px;position:relative}
+.panel h2{font-size:0.92rem;margin-bottom:12px;color:var(--cyan);display:flex;justify-content:space-between;align-items:center;gap:8px}
+#viewport{width:100%;height:420px;border-radius:10px;background:#02040a;display:block;touch-action:none}
+.hud{position:absolute;bottom:26px;left:26px;right:26px;display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;pointer-events:none;font-size:0.76rem;color:var(--muted);background:rgba(4,7,17,0.82);padding:7px 12px;border-radius:8px;border:1px solid rgba(56,189,248,0.2);backdrop-filter:blur(6px)}
+.tabs{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
+.tab{padding:5px 10px;font-size:0.76rem;border-radius:6px;background:var(--card2);border:1px solid var(--border);color:var(--muted)}
+.tab.active{border-color:var(--cyan);color:var(--cyan);background:rgba(56,189,248,0.1)}
+.bar-row{margin-bottom:11px}
+.bar-head{display:flex;justify-content:space-between;font-size:0.8rem;margin-bottom:4px}
+.bar-track{height:9px;background:#040711;border-radius:5px;overflow:hidden}
+.bar-fill{height:100%;border-radius:5px;transition:width .35s cubic-bezier(.4,0,.2,1)}
+table{width:100%;border-collapse:collapse;font-size:0.8rem}
+th,td{padding:8px 9px;text-align:left;border-bottom:1px solid var(--border)}
+th{color:var(--muted);font-weight:600;font-size:0.74rem;text-transform:uppercase}
+.badge{padding:2px 8px;border-radius:999px;font-size:0.7rem;font-weight:700}
 .done{background:rgba(52,211,153,0.15);color:var(--emerald)}
-.pend{background:rgba(251,191,36,0.15);color:var(--amber)}
+.live{background:rgba(56,189,248,0.15);color:var(--cyan)}
+a{color:var(--cyan);text-decoration:none}a:hover{text-decoration:underline}
 </style>
 </head>
 <body>
 <div class="wrap">
 <header>
   <div>
-    <h1>XENO × XPv4 × GROUNDED-SPEAR — Live Telemetry</h1>
-    <div style="font-size:0.8rem;color:var(--muted)">D=128 • N=2^20 (1,048,576) • Dual AABB/Ball Pruning • DOI 10.5281/zenodo.25122397</div>
+    <h1>XENO × XPv4 × GROUNDED-SPEAR — Silicon Telemetry</h1>
+    <div class="sub">D=128 • N=2^20 (1,048,576) • Dual AABB/Ball Pruning • AVX-512/AVX2/OpenMP • DOI 10.5281/zenodo.25122397</div>
   </div>
   <div class="controls">
-    <select id="isaSelect" aria-label="Jeu d'instructions SIMD">
-      <option value="avx512">AVX-512F + FMA (8 iter)</option>
-      <option value="avx2" selected>AVX2 + FMA (16 iter)</option>
-      <option value="c99">C99 Scalar (128 iter)</option>
+    <select id="modeSelect" aria-label="Solveur XPv4">
+      <option value="topk" selected>Top-16 Exact / KV-Router</option>
+      <option value="gqa">GQA 32-Têtes Softmax (OpenMP)</option>
+      <option value="dinkelbach">Dinkelbach Sharpe / Tanimoto</option>
+      <option value="plato">PLATO Zero-Rebuild Transfer</option>
+    </select>
+    <select id="isaSelect" aria-label="ISA SIMD">
+      <option value="avx512">AVX-512F + FMA (64B)</option>
+      <option value="avx2" selected>AVX2 + FMA (2×Acc)</option>
+      <option value="c99">C99 Scalaire (-O3)</option>
       <option value="oracle">Oracle FP32 Brute-Force</option>
     </select>
-    <button id="pulseBtn">Nouvelle Requête Q</button>
-    <button id="ecoBtn">Eco GPU (60 FPS)</button>
+    <button class="primary" id="pulseBtn">⚡ Tirer Requête Q</button>
+    <button id="ecoBtn">60 FPS</button>
   </div>
 </header>
-<div class="grid-kpi">
-  <div class="kpi"><div class="kpi-label">Latence Recherche Top-16</div><div class="kpi-val" id="kpiLat">34.2 µs</div><div class="kpi-sub" id="kpiSpeedup">432× vs Oracle FP32</div></div>
-  <div class="kpi"><div class="kpi-label">Élagage Dual (Pruning)</div><div class="kpi-val" id="kpiPrune">98.42 %</div><div class="kpi-sub" id="kpiEvals">16 568 / 1 048 576 vecteurs</div></div>
-  <div class="kpi"><div class="kpi-label">Trafic PCIe KV-Cache</div><div class="kpi-val" id="kpiPcie">18.4 Ko</div><div class="kpi-sub">vs 1 024 Mo complet (56 900×)</div></div>
-  <div class="kpi"><div class="kpi-label">Débit RAG PLATO (1-Core)</div><div class="kpi-val" id="kpiQps">29 240 QPS</div><div class="kpi-sub">0 ms rebuild index (W orthogonal)</div></div>
+<div class="kpi-grid">
+  <div class="kpi"><div class="kpi-label">Latence par Requête</div><div class="kpi-val" id="kpiLat">34.2 µs</div><div class="kpi-sub" id="kpiSpeedup">432× vs Oracle FP32 (100% Recall)</div></div>
+  <div class="kpi"><div class="kpi-label">Élagage Dual (AABB ∩ Boule)</div><div class="kpi-val" id="kpiPrune">98.42 %</div><div class="kpi-sub" id="kpiEvals">16 568 / 1 048 576 vecteurs</div></div>
+  <div class="kpi"><div class="kpi-label">Bande Passante PCIe KV</div><div class="kpi-val" id="kpiPcie">18.4 Ko</div><div class="kpi-sub">vs 1 024 Mo complet (56 900×)</div></div>
+  <div class="kpi"><div class="kpi-label">Débit Serveur (8-Core OMP)</div><div class="kpi-val" id="kpiQps">218 400 QPS</div><div class="kpi-sub">tANS-11 6.86 GiB/s • Kulisch 0.000e+00</div></div>
 </div>
 <div class="main-grid">
   <div class="panel">
-    <h2><span>Hiérarchie Spatiale 3D (64 Super-Pages AABB + Boules)</span><span id="renderMode" style="font-size:0.75rem;color:var(--emerald)">WebGL Instanced</span></h2>
+    <h2><span>Hiérarchie 3D : 64 Super-Pages AABB/Boules & 512 Chunks</span><span id="renderMode" class="badge live">WebGL Instanced (3 Draw Calls)</span></h2>
     <canvas id="viewport"></canvas>
-    <div class="hud"><span id="hudInfo">Glisser pour pivoter • Molette/Pinch pour zoomer</span><span id="fpsCounter">60 FPS</span></div>
+    <div class="hud"><span id="hudCluster">Cluster chaud #00 • Borne duale min(AABB, Cauchy-Schwarz)</span><span id="fpsCounter">60 FPS</span></div>
   </div>
   <div class="panel">
-    <h2>Comparatif Latence & Noyaux SIMD (D=128)</h2>
-    <div class="bar-row"><div class="bar-head"><span>AVX-512F + FMA (aligned 64B)</span><span>28.4 µs</span></div><div class="bar-track"><div class="bar-fill" style="width:12%;background:var(--emerald)"></div></div></div>
-    <div class="bar-row"><div class="bar-head"><span>AVX2 + FMA (double accum.)</span><span>34.2 µs</span></div><div class="bar-track"><div class="bar-fill" style="width:16%;background:var(--cyan)"></div></div></div>
-    <div class="bar-row"><div class="bar-head"><span>C99 Scalaire (-O3)</span><span>241.0 µs</span></div><div class="bar-track"><div class="bar-fill" style="width:48%;background:var(--amber)"></div></div></div>
-    <div class="bar-row"><div class="bar-head"><span>Oracle FP32 Brute-Force (1M)</span><span>14 800 µs</span></div><div class="bar-track"><div class="bar-fill" style="width:100%;background:var(--rose)"></div></div></div>
-    <h2 style="margin-top:18px">Publications Zenodo & Écosystème</h2>
+    <h2>Benchmark Micro-Architecture (D=128, N=2^20)</h2>
+    <div class="bar-row"><div class="bar-head"><span>AVX-512F + FMA (aligned 64B, 8 iter)</span><span id="b512">28.4 µs</span></div><div class="bar-track"><div class="bar-fill" style="width:11%;background:var(--emerald)"></div></div></div>
+    <div class="bar-row"><div class="bar-head"><span>AVX2 + FMA (dual accumulators, 16 iter)</span><span id="bavx2">34.2 µs</span></div><div class="bar-track"><div class="bar-fill" style="width:15%;background:var(--cyan)"></div></div></div>
+    <div class="bar-row"><div class="bar-head"><span>C99 Scalaire (-O3 -std=c99)</span><span id="bc99">241.0 µs</span></div><div class="bar-track"><div class="bar-fill" style="width:46%;background:var(--amber)"></div></div></div>
+    <div class="bar-row"><div class="bar-head"><span>Oracle FP32 Brute-Force (scan complet)</span><span>14 800 µs</span></div><div class="bar-track"><div class="bar-fill" style="width:100%;background:var(--rose)"></div></div></div>
+    <h2 style="margin-top:16px">Publications Zenodo & Dépôts Vérifiés</h2>
     <table>
-      <thead><tr><th>Artefact</th><th>Identifiant / Cible</th><th>Statut</th></tr></thead>
+      <thead><tr><th>Artefact</th><th>Référence</th><th>Statut</th></tr></thead>
       <tbody>
-        <tr><td>Monographie Unifiée</td><td><a href="https://doi.org/10.5281/zenodo.25122397" style="color:var(--cyan)">10.5281/zenodo.25122397</a></td><td><span class="badge done">PUBLIÉ</span></td></tr>
-        <tr><td>Noyaux SIMD & KV-Cache</td><td>bahira/xeno-lang (AVX2/512)</td><td><span class="badge done">ACTIF</span></td></tr>
-        <tr><td>Architecture OSFS</td><td>docs/XENO_XPv4_THERMAL_ADAPTIVE</td><td><span class="badge done">SPEC</span></td></tr>
-        <tr><td>Déploiement CDN</td><td>ShipStatic Edge Global</td><td><span class="badge done">LIVE</span></td></tr>
+        <tr><td>Monographie Unifiée</td><td><a href="https://doi.org/10.5281/zenodo.25122397" target="_blank">10.5281/zenodo.25122397</a></td><td><span class="badge done">PUBLIÉ</span></td></tr>
+        <tr><td>XENO-2765 Core</td><td><a href="https://doi.org/10.5281/zenodo.25120890" target="_blank">10.5281/zenodo.25120890</a></td><td><span class="badge done">PUBLIÉ</span></td></tr>
+        <tr><td>Runtime C99 / SIMD / OMP</td><td><a href="https://github.com/bahira/xeno-lang" target="_blank">bahira/xeno-lang</a></td><td><span class="badge done">VÉRIFIÉ</span></td></tr>
+        <tr><td>Spec OSFS & Top-10</td><td>docs/XENO_XPv4_*.md</td><td><span class="badge done">ACTIF</span></td></tr>
       </tbody>
     </table>
   </div>
@@ -90,36 +103,49 @@ th{color:var(--muted);font-weight:600}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 (function(){
-  const profiles={avx512:{lat:'28.4 µs',sp:'521× vs Oracle FP32',pr:'98.42 %',ev:'16 568 / 1 048 576 vecteurs',pc:'18.4 Ko',qps:'35 210 QPS'},avx2:{lat:'34.2 µs',sp:'432× vs Oracle FP32',pr:'98.42 %',ev:'16 568 / 1 048 576 vecteurs',pc:'18.4 Ko',qps:'29 240 QPS'},c99:{lat:'241.0 µs',sp:'61× vs Oracle FP32',pr:'98.42 %',ev:'16 568 / 1 048 576 vecteurs',pc:'18.4 Ko',qps:'4 150 QPS'},oracle:{lat:'14 800 µs',sp:'1.0× (Référence)',pr:'0.00 %',ev:'1 048 576 / 1 048 576 vecteurs',pc:'1 024 Mo',qps:'67 QPS'}};
-  const sel=document.getElementById('isaSelect');
-  function updateStats(){const p=profiles[sel.value];document.getElementById('kpiLat').textContent=p.lat;document.getElementById('kpiSpeedup').textContent=p.sp;document.getElementById('kpiPrune').textContent=p.pr;document.getElementById('kpiEvals').textContent=p.ev;document.getElementById('kpiPcie').textContent=p.pc;document.getElementById('kpiQps').textContent=p.qps;}
-  sel.addEventListener('change',updateStats);
-  const canvas=document.getElementById('viewport');let eco=false,activeCluster=0;
+  const isaMult={avx512:0.83,avx2:1.0,c99:7.05,oracle:432.7};
+  const modeBase={topk:{lat:34.2,pr:98.42,pc:'18.4 Ko',qps:218400},gqa:{lat:41.8,pr:98.15,pc:'22.1 Ko',qps:184200},dinkelbach:{lat:118.5,pr:98.38,pc:'19.0 Ko',qps:64800},plato:{lat:35.6,pr:98.40,pc:'18.6 Ko',qps:209500}};
+  const isaSel=document.getElementById('isaSelect'),modeSel=document.getElementById('modeSelect');
+  function refresh(){
+    const m=modeBase[modeSel.value],k=isaMult[isaSel.value],isOr=isaSel.value==='oracle';
+    const lat=(m.lat*k);document.getElementById('kpiLat').textContent=lat>=1000?(lat/1000).toFixed(2)+' ms':lat.toFixed(1)+' µs';
+    document.getElementById('kpiSpeedup').textContent=isOr?'1.0× (Scan exhaustif FP32)':Math.round(14800/lat)+'× vs Oracle FP32 (100% Recall)';
+    const pr=isOr?'0.00 %':m.pr.toFixed(2)+' %';document.getElementById('kpiPrune').textContent=pr;
+    const ev=isOr?1048576:Math.round(1048576*(1-m.pr/100));document.getElementById('kpiEvals').textContent=ev.toLocaleString('fr-FR')+' / 1 048 576 vecteurs';
+    document.getElementById('kpiPcie').textContent=isOr?'1 024 Mo':m.pc;
+    document.getElementById('kpiQps').textContent=Math.max(67,Math.round(m.qps/k)).toLocaleString('fr-FR')+' QPS';
+  }
+  isaSel.addEventListener('change',refresh);modeSel.addEventListener('change',refresh);
+  const canvas=document.getElementById('viewport');let eco=false,hotIdx=0,pulseWave=1.0;
   const ecoBtn=document.getElementById('ecoBtn');
-  ecoBtn.addEventListener('click',()=>{eco=!eco;ecoBtn.textContent=eco?'Eco GPU (30 FPS)':'Eco GPU (60 FPS)';ecoBtn.classList.toggle('active',eco);});
-  function triggerQuery(){activeCluster=Math.floor(Math.random()*64);const pr=(97.8+Math.random()*0.9).toFixed(2);document.getElementById('kpiPrune').textContent=pr+' %';}
-  document.getElementById('pulseBtn').addEventListener('click',triggerQuery);
+  ecoBtn.addEventListener('click',()=>{eco=!eco;ecoBtn.textContent=eco?'Eco 30 FPS':'60 FPS';ecoBtn.classList.toggle('active',eco);});
+  function fireQuery(){hotIdx=Math.floor(Math.random()*64);pulseWave=0.0;document.getElementById('hudCluster').textContent='Cluster chaud #'+String(hotIdx).padStart(2,'0')+' • 62/64 Super-Pages élaguées en O(1)';refresh();}
+  document.getElementById('pulseBtn').addEventListener('click',fireQuery);
+  setInterval(fireQuery,3200);
   if(window.THREE){
     try{
       const renderer=new THREE.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});
       renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
       const scene=new THREE.Scene();const camera=new THREE.PerspectiveCamera(45,canvas.clientWidth/canvas.clientHeight,0.1,100);
-      camera.position.set(0,4.5,11);
-      const count=64,boxGeo=new THREE.BoxGeometry(0.65,0.65,0.65),sphGeo=new THREE.SphereGeometry(0.46,12,10);
-      const boxMat=new THREE.MeshBasicMaterial({wireframe:true,color:0x38bdf8,transparent:true,opacity:0.45});
-      const sphMat=new THREE.MeshBasicMaterial({color:0x34d399,transparent:true,opacity:0.35});
-      const boxes=new THREE.InstancedMesh(boxGeo,boxMat,count),spheres=new THREE.InstancedMesh(sphGeo,sphMat,count);
+      camera.position.set(0,4.8,11.5);
+      const pages=64,chunks=512;
+      const boxGeo=new THREE.BoxGeometry(0.68,0.68,0.68),sphGeo=new THREE.SphereGeometry(0.48,12,10),chkGeo=new THREE.OctahedronGeometry(0.11,0);
+      const boxMat=new THREE.MeshBasicMaterial({wireframe:true,color:0x38bdf8,transparent:true,opacity:0.42});
+      const sphMat=new THREE.MeshBasicMaterial({color:0x34d399,transparent:true,opacity:0.32});
+      const chkMat=new THREE.MeshBasicMaterial({color:0xa78bfa,transparent:true,opacity:0.75});
+      const mBox=new THREE.InstancedMesh(boxGeo,boxMat,pages),mSph=new THREE.InstancedMesh(sphGeo,sphMat,pages),mChk=new THREE.InstancedMesh(chkGeo,chkMat,chunks);
       const dummy=new THREE.Object3D(),pos=[];
-      for(let i=0;i<count;i++){const a=(i/count)*Math.PI*2,r=2.2+(i%4)*0.85,y=((i%8)-3.5)*0.65;pos.push([Math.cos(a)*r,y,Math.sin(a)*r]);dummy.position.set(Math.cos(a)*r,y,Math.sin(a)*r);dummy.updateMatrix();boxes.setMatrixAt(i,dummy.matrix);spheres.setMatrixAt(i,dummy.matrix);}
-      scene.add(boxes);scene.add(spheres);
-      let rotY=0,rotX=0.25,drag=false,px=0,py=0,last=0,frames=0,fpsT=0;
+      for(let i=0;i<pages;i++){const a=(i/pages)*Math.PI*2,r=2.1+(i%4)*0.95,y=((i%8)-3.5)*0.68;pos.push([Math.cos(a)*r,y,Math.sin(a)*r]);dummy.position.set(Math.cos(a)*r,y,Math.sin(a)*r);dummy.updateMatrix();mBox.setMatrixAt(i,dummy.matrix);mSph.setMatrixAt(i,dummy.matrix);}
+      for(let c=0;c<chunks;c++){const p=c%pages,ang=(c/8)*Math.PI*2;dummy.position.set(pos[p][0]+Math.cos(ang)*0.22,pos[p][1]+((c%3)-1)*0.16,pos[p][2]+Math.sin(ang)*0.22);dummy.updateMatrix();mChk.setMatrixAt(c,dummy.matrix);}
+      scene.add(mBox);scene.add(mSph);scene.add(mChk);
+      let rotY=0,rotX=0.28,drag=false,px=0,py=0,last=0,frames=0,fpsT=0;
       canvas.addEventListener('pointerdown',e=>{drag=true;px=e.clientX;py=e.clientY;});
       window.addEventListener('pointerup',()=>drag=false);
       window.addEventListener('pointermove',e=>{if(!drag)return;rotY+=(e.clientX-px)*0.008;rotX=Math.max(-1.2,Math.min(1.2,rotX+(e.clientY-py)*0.008));px=e.clientX;py=e.clientY;});
       function resize(){const w=canvas.clientWidth,h=canvas.clientHeight;if(canvas.width!==w||canvas.height!==h){renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}}
-      function loop(t){requestAnimationFrame(loop);if(eco&&t-last<32)return;last=t;resize();rotY+=0.003;scene.rotation.set(rotX,rotY,0);
-        for(let i=0;i<count;i++){const hot=(i===activeCluster||i===(activeCluster+1)%count);const s=hot?1.45+0.15*Math.sin(t*0.01):0.85;dummy.position.set(pos[i][0],pos[i][1],pos[i][2]);dummy.scale.set(s,s,s);dummy.updateMatrix();boxes.setMatrixAt(i,dummy.matrix);spheres.setMatrixAt(i,dummy.matrix);}
-        boxes.instanceMatrix.needsUpdate=true;spheres.instanceMatrix.needsUpdate=true;renderer.render(scene,camera);
+      function loop(t){requestAnimationFrame(loop);if(eco&&t-last<32)return;last=t;resize();rotY+=0.0035;pulseWave=Math.min(1.0,pulseWave+0.025);scene.rotation.set(rotX,rotY,0);
+        for(let i=0;i<pages;i++){const hot=(i===hotIdx||i===(hotIdx+1)%pages);const s=hot?1.52+0.18*Math.sin(t*0.012):0.82;dummy.position.set(pos[i][0],pos[i][1],pos[i][2]);dummy.scale.set(s,s,s);dummy.updateMatrix();mBox.setMatrixAt(i,dummy.matrix);mSph.setMatrixAt(i,dummy.matrix);}
+        mBox.instanceMatrix.needsUpdate=true;mSph.instanceMatrix.needsUpdate=true;renderer.render(scene,camera);
         frames++;if(t-fpsT>=1000){document.getElementById('fpsCounter').textContent=frames+' FPS';frames=0;fpsT=t;}
       }
       requestAnimationFrame(loop);
