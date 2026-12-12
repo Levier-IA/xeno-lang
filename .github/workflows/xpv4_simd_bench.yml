@@ -16,18 +16,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Inspect Runner CPU & SIMD Flags
+        id: cpu
         run: |
-          lscpu | grep -E 'Model name|Architecture|CPU\(s\)|cache' || true
-          grep -m1 'flags' /proc/cpuinfo | tr ' ' '\n' | grep -E 'avx2|avx512|fma' | sort -u || true
+          {
+            echo '=== CPU & SIMD ==='
+            lscpu | grep -E 'Model name|Architecture|CPU\(s\)|cache' || true
+            grep -m1 'flags' /proc/cpuinfo | tr ' ' '\n' | grep -E 'avx2|avx512|fma' | sort -u || true
+          } > bench_output.log 2>&1
       - name: Compile C99 Scalar, AVX2, and Native (-march=native) Binaries
+        id: compile
         run: |
-          gcc -O3 -std=c99 benchmarks/xpv4_unified_simd_kv_rag.c -lm -o bench_scalar
-          gcc -O3 -std=c99 -mavx2 -mfma benchmarks/xpv4_unified_simd_kv_rag.c -lm -o bench_avx2
-          gcc -O3 -std=c99 -march=native benchmarks/xpv4_unified_simd_kv_rag.c -lm -o bench_native
+          {
+            echo ''
+            echo '=== COMPILATION ==='
+            gcc -O3 -std=c99 benchmarks/xpv4_unified_simd_kv_rag.c -lm -o bench_scalar
+            gcc -O3 -std=c99 -mavx2 -mfma benchmarks/xpv4_unified_simd_kv_rag.c -lm -o bench_avx2
+            gcc -O3 -std=c99 -march=native benchmarks/xpv4_unified_simd_kv_rag.c -lm -o bench_native
+            echo 'Compilation OK'
+          } >> bench_output.log 2>&1
       - name: Execute Benchmarks
         id: bench
         run: |
           {
+            echo ''
             echo '--- 1. SCALAR BUILD ---'
             ./bench_scalar
             echo ''
@@ -36,24 +47,32 @@ jobs:
             echo ''
             echo '--- 3. NATIVE (-march=native) BUILD ---'
             ./bench_native
-          } | tee bench_output.log
+          } >> bench_output.log 2>&1
       - name: Report Result to Gemini Bridge
         if: always() && inputs.job_id != ''
         env:
           BRIDGE_URL: ${{ secrets.GEMINI_BRIDGE_URL }}
           BRIDGE_SECRET: ${{ secrets.GEMINI_BRIDGE_SECRET }}
+          JOB_ID: ${{ inputs.job_id }}
+          JOB_OUTCOME: ${{ job.status }}
         run: |
-          python3 -c "
+          python3 - << 'PY'
           import json, os, urllib.request
-          with open('bench_output.log') as f:
-              log = f.read()
+          log = ''
+          if os.path.exists('bench_output.log'):
+              with open('bench_output.log', 'r', errors='replace') as f:
+                  log = f.read()
+          else:
+              log = 'No bench_output.log produced.'
+          status = 'DONE' if os.environ.get('JOB_OUTCOME') == 'success' else 'ERROR'
           payload = json.dumps({
               'secret': os.environ['BRIDGE_SECRET'],
-              'job_id': '${{ inputs.job_id }}',
-              'status': 'DONE',
+              'job_id': os.environ['JOB_ID'],
+              'status': status,
               'run_url': 'https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}',
-              'log': log
+              'log': log[-15000:]
           }).encode('utf-8')
           req = urllib.request.Request(os.environ['BRIDGE_URL'], data=payload, headers={'Content-Type': 'application/json'})
-          urllib.request.urlopen(req, timeout=30)
-          "
+          with urllib.request.urlopen(req, timeout=30) as resp:
+              print('Bridge response:', resp.status, resp.read().decode())
+          PY
