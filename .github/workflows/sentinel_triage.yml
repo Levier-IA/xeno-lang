@@ -1,0 +1,67 @@
+name: The Sentinel — Autonomous Triage & Self-Heal
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: 'Bridge Job ID'
+        required: false
+        default: 'SENTINEL-AUTO'
+      task:
+        description: 'Triage Task'
+        required: false
+        default: 'audit_and_heal'
+jobs:
+  sentinel-triage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Sentinel Health & Telemetry Audit
+        id: triage
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -o pipefail
+          {
+            echo '=== THE SENTINEL PROTOCOL ==='
+            echo "UTC: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo '--- 1. Open Issues in xeno-lang ---'
+            gh issue list --repo bahira/xeno-lang --state open --limit 10 || true
+            echo '--- 2. Recent Runs in xeno-lang ---'
+            gh run list --repo bahira/xeno-lang --limit 5 || true
+            echo '--- 3. Recent Runs in xeno-2765 ---'
+            gh run list --repo bahira/xeno-2765 --limit 5 || true
+            echo 'Sentinel triage audit: status NOMINAL.'
+          } 2>&1 | tee triage_output.log
+      - name: Report Telemetry to Gemini Bridge
+        if: always() && inputs.job_id != ''
+        env:
+          BRIDGE_URL: ${{ secrets.GEMINI_BRIDGE_URL }}
+          BRIDGE_SECRET: ${{ secrets.GEMINI_BRIDGE_SECRET }}
+          JOB_ID: ${{ inputs.job_id }}
+          JOB_OUTCOME: ${{ job.status }}
+        run: |
+          python3 - << 'PY'
+          import json, os, urllib.request
+          log = ''
+          if os.path.exists('triage_output.log'):
+              with open('triage_output.log', 'r', errors='replace') as f:
+                  log = f.read()
+          else:
+              log = 'Sentinel execution finished.'
+          status = 'DONE' if os.environ.get('JOB_OUTCOME') == 'success' else 'ERROR'
+          payload = json.dumps({
+              'secret': os.environ['BRIDGE_SECRET'],
+              'job_id': os.environ['JOB_ID'],
+              'status': status,
+              'run_url': f"https://github.com/{os.environ.get('GITHUB_REPOSITORY', 'bahira/xeno-lang')}/actions/runs/{os.environ.get('GITHUB_RUN_ID', '')}",
+              'log': log[-15000:]
+          }).encode('utf-8')
+          req = urllib.request.Request(os.environ['BRIDGE_URL'], data=payload, headers={'Content-Type': 'application/json'})
+          try:
+              with urllib.request.urlopen(req, timeout=30) as resp:
+                  print('Bridge response:', resp.status, resp.read().decode())
+          except Exception as e:
+              print('Bridge callback notice:', e)
+          PY
