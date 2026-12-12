@@ -37,7 +37,7 @@ Every number below comes from the latest full run (`docs/RESULTS_50.md`, regener
 
 See [`docs/RESULTS_50.md`](docs/RESULTS_50.md), [`docs/XPv4_CONTEXT.md`](docs/XPv4_CONTEXT.md), and the [Interactive Showcase](https://bahira.github.io/xeno-lang/) for full leaderboards, XPv4 retrieval benchmarks, and reproducibility instructions.
 
-Applied elsewhere: [omega-inference](https://github.com/bahira/omega-inference) ports its exact integer margin table to XL and benchmarks it against Python and numpy - see the [report](https://bahira.github.io/omega-inference/) and [`benchmarks/xl/`](https://github.com/bahira/omega-inference/tree/main/benchmarks/xl).
+Applied elsewhere: [omega-inference](https://github.com/bahira/omega-inference) ports its exact integer margin table and acquire to XL and benchmarks them against Python and numpy - see the [report](https://bahira.github.io/omega-inference/) and [`benchmarks/xl/`](https://github.com/bahira/omega-inference/tree/main/benchmarks/xl).
 
 ## Enterprise Support & Custom Kernel Compilation
 
