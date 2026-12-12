@@ -6,6 +6,11 @@ on:
       - 'dist/**'
       - '.github/workflows/shipstatic_deploy.yml'
   workflow_dispatch:
+    inputs:
+      job_id:
+        description: 'Bridge Job ID'
+        required: false
+        default: ''
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -14,4 +19,33 @@ jobs:
       - name: Deploy dist/ to ShipStatic
         env:
           SHIPSTATIC_TOKEN: ${{ secrets.SHIPSTATICSECRET }}
-        run: npx -y @shipstatic/ship ./dist
+        run: |
+          npx -y @shipstatic/ship ./dist 2>&1 | tee deploy_output.log
+      - name: Report Result to Gemini Bridge
+        if: always() && inputs.job_id != ''
+        env:
+          BRIDGE_URL: ${{ secrets.GEMINI_BRIDGE_URL }}
+          BRIDGE_SECRET: ${{ secrets.GEMINI_BRIDGE_SECRET }}
+          JOB_ID: ${{ inputs.job_id }}
+          JOB_OUTCOME: ${{ job.status }}
+        run: |
+          python3 - << 'PY'
+          import json, os, urllib.request
+          log = ''
+          if os.path.exists('deploy_output.log'):
+              with open('deploy_output.log', 'r', errors='replace') as f:
+                  log = f.read()
+          else:
+              log = 'ShipStatic deploy completed.'
+          status = 'DONE' if os.environ.get('JOB_OUTCOME') == 'success' else 'ERROR'
+          payload = json.dumps({
+              'secret': os.environ['BRIDGE_SECRET'],
+              'job_id': os.environ['JOB_ID'],
+              'status': status,
+              'run_url': 'https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}',
+              'log': log[-15000:]
+          }).encode('utf-8')
+          req = urllib.request.Request(os.environ['BRIDGE_URL'], data=payload, headers={'Content-Type': 'application/json'})
+          with urllib.request.urlopen(req, timeout=30) as resp:
+              print('Bridge response:', resp.status, resp.read().decode())
+          PY
