@@ -17,10 +17,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Deploy dist/ to ShipStatic
+        id: ship
         env:
           SHIPSTATIC_TOKEN: ${{ secrets.SHIPSTATICSECRET }}
+          SHIPSTATIC_API_KEY: ${{ secrets.SHIPSTATICSECRET }}
         run: |
-          npx -y @shipstatic/ship ./dist 2>&1 | tee deploy_output.log
+          set -o pipefail
+          {
+            echo '=== SHIPSTATIC DEPLOY ==='
+            ls -lh dist/index.html
+            if [ -z "$SHIPSTATIC_TOKEN" ]; then
+              echo 'ERROR: SHIPSTATICSECRET is empty in repository secrets.'
+              exit 1
+            fi
+            npx -y @shipstatic/ship --help || true
+            if npx -y @shipstatic/ship deploy ./dist --token "$SHIPSTATIC_TOKEN"; then
+              echo 'ShipStatic deploy succeeded (deploy subcommand).'
+            elif npx -y @shipstatic/ship ./dist --token "$SHIPSTATIC_TOKEN"; then
+              echo 'ShipStatic deploy succeeded (positional arg).'
+            else
+              echo 'ShipStatic deploy failed.'
+              exit 1
+            fi
+          } 2>&1 | tee ship_deploy.log
       - name: Report Result to Gemini Bridge
         if: always() && inputs.job_id != ''
         env:
@@ -30,22 +49,18 @@ jobs:
           JOB_OUTCOME: ${{ job.status }}
         run: |
           python3 - << 'PY'
-          import json, os, urllib.request
-          log = ''
-          if os.path.exists('deploy_output.log'):
-              with open('deploy_output.log', 'r', errors='replace') as f:
-                  log = f.read()
-          else:
-              log = 'ShipStatic deploy completed.'
+          import json, os, re, urllib.request
+          log = open('ship_deploy.log', 'r', errors='replace').read() if os.path.exists('ship_deploy.log') else 'No ship_deploy.log'
+          urls = re.findall(r'https://[a-zA-Z0-9.-]+\.shipstatic\.[a-z]+[^\s"\']*', log)
           status = 'DONE' if os.environ.get('JOB_OUTCOME') == 'success' else 'ERROR'
+          run_url = urls[0] if urls else f"https://github.com/{os.environ.get('GITHUB_REPOSITORY', 'bahira/xeno-lang')}/actions/runs/{os.environ.get('GITHUB_RUN_ID', '')}"
           payload = json.dumps({
               'secret': os.environ['BRIDGE_SECRET'],
               'job_id': os.environ['JOB_ID'],
               'status': status,
-              'run_url': 'https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}',
+              'run_url': run_url,
               'log': log[-15000:]
           }).encode('utf-8')
           req = urllib.request.Request(os.environ['BRIDGE_URL'], data=payload, headers={'Content-Type': 'application/json'})
-          with urllib.request.urlopen(req, timeout=30) as resp:
-              print('Bridge response:', resp.status, resp.read().decode())
+          urllib.request.urlopen(req, timeout=30)
           PY
