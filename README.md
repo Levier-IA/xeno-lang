@@ -39,6 +39,17 @@ See [`docs/RESULTS_50.md`](docs/RESULTS_50.md), [`docs/XPv4_CONTEXT.md`](docs/XP
 
 Applied elsewhere: [omega-inference](https://github.com/bahira/omega-inference) ports its exact integer margin table and acquire to XL and benchmarks them against Python and numpy - see the [report](https://bahira.github.io/omega-inference/) and [`benchmarks/xl/`](https://github.com/bahira/omega-inference/tree/main/benchmarks/xl).
 
+The XL kernels are checked bit for bit against the Python implementation (same margin table, same read counts, same winners), then timed against the pure-Python and numpy paths of the same library (median of 2 runs on a loaded machine, i64-safe regime):
+
+| primitive | d | C | pure Python | numpy | XL kernel | XL vs Python |
+|---|---:|---:|---:|---:|---:|---:|
+| `certify` | 64 | 32 | 66.2 ms | 8.53 ms | **0.162 ms** | **408x** |
+| `certify` | 128 | 64 | 1,539 ms | 46.6 ms | **2.54 ms** | **607x** |
+| `certify` | 256 | 128 | 4,455 ms | 331 ms | **16.7 ms** | **266x** |
+| `acquire` (3 strategies) | 64/128 | 32/64 | 101 - 1,175 ms | - | **3.4 - 19.4 ms** | **30 - 91x** |
+
+Read the ratios as orders of magnitude: different languages and call overheads, and the XL SIMD pattern matcher does not vectorize these integer kernels (GCC auto-vectorizes the emitted C instead). Full method, caveats and raw data: [`docs/goal/xl-benchmarks.md`](https://github.com/bahira/omega-inference/blob/main/docs/goal/xl-benchmarks.md) and [`results.json`](https://github.com/bahira/omega-inference/blob/main/benchmarks/xl/results.json).
+
 ## Enterprise Support & Custom Kernel Compilation
 
 Need custom C99 / AVX2 / NEON code generation, domain-specific AI primitives, or zero-materialization GEMV/XPv4 pipelines tailored to your hardware?
