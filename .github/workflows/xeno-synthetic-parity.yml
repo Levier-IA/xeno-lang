@@ -1,0 +1,38 @@
+name: XENO Synthetic Parity CI
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "tests/test_xeno_synthetic_parity.c"
+      - "runtime/**"
+      - ".github/workflows/xeno-synthetic-parity.yml"
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: xeno-synthetic-parity-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  xeno-kernel-matrix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: ["gcc", "clang"]
+        profile:
+          - name: "avx2-fma"
+            cflags: "-O3 -std=c99 -mavx2 -mfma -Wall -Wextra -Werror"
+          - name: "portable-c99"
+            cflags: "-O2 -std=c99 -Wall -Wextra -Werror"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Build XENO synthetic parity test (${{ matrix.compiler }} / ${{ matrix.profile.name }})
+        run: |
+          mkdir -p build
+          ${{ matrix.compiler }} ${{ matrix.profile.cflags }} tests/test_xeno_synthetic_parity.c -lm -o build/test_xeno_${{ matrix.compiler }}_${{ matrix.profile.name }}
+      - name: Run synthetic parity test (${{ matrix.compiler }} / ${{ matrix.profile.name }})
+        run: ./build/test_xeno_${{ matrix.compiler }}_${{ matrix.profile.name }}
