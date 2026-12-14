@@ -16,7 +16,7 @@
 </p>
 
 A small, statically shaped, AI-native language that compiles to C99.
-This is **v1.2.0**: a real compiler, a real runtime, a reproducible 73-kernel benchmark, and CUDA / WGSL code generation. GPU execution measurements are documented separately with their hardware and verification limits.
+This is **v1.2.0**: a real compiler and runtime, a 73-kernel parity/benchmark suite, CUDA / WGSL code generation, and a tiny decoder-only Transformer with incremental K/V-cache inference. GPU execution measurements are documented separately with their hardware and verification limits.
 
 ## Quick start
 
