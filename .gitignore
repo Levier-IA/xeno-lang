@@ -12,3 +12,5 @@ docs/_site/
 build/
 *.egg-info/
 
+dist/*.whl
+
