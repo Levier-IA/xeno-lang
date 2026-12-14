@@ -768,5 +768,10 @@ def main(argv: list[str]) -> int:
     return 0
 
 
+def cli() -> int:
+    """Console-script entry point installed as xlc-gpu."""
+    return main(sys.argv[1:])
+
+
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))
+    raise SystemExit(cli())
