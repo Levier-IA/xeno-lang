@@ -30,6 +30,14 @@ dependencies = []
 [project.optional-dependencies]
 numpy = ["numpy"]
 build = ["build>=1.0"]
+huggingface = [
+  "numpy>=1.24",
+  "huggingface_hub>=0.24",
+  "safetensors>=0.4",
+  "sentencepiece>=0.2",
+  "torch>=2.2",
+  "transformers>=4.45",
+]
 
 [project.urls]
 Homepage = "https://bahira.github.io/xeno-lang/"
@@ -45,9 +53,6 @@ xl-lsp = "xl_lsp:main"
 
 [tool.setuptools]
 py-modules = ["xlc", "xlc_gpu", "xl_lsp"]
-
-[tool.setuptools.dynamic]
-version = { attr = "xlc.__version__" }
 
 [tool.setuptools.data-files]
 "share/xl/runtime" = ["runtime/xl_runtime.h", "runtime/xl_v04.h"]
