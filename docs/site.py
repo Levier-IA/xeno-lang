@@ -26,6 +26,7 @@ PAGES = [
     ("RESULTS_50.md", "Benchmark results"),
     ("CODEX_AUDIT.md", "Codex audit"),
     ("FASTSLOT_PASS.md", "Fastslot pass"),
+    ("RELEASE_v1.0.md", "Release notes v1.0"),
     ("RELEASE_v0.1.md", "Release notes v0.1"),
 ]
 

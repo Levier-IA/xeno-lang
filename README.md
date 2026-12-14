@@ -16,7 +16,7 @@
 A small, statically shaped, AI-native language that compiles to C99.
 XL makes tensor shapes part of the type system, exposes AI primitives as builtins, and lets one backend specialize the same source for scalar or AVX2+FMA targets.
 
-This is **v0.1**: a real compiler, a real runtime, and a reproducible 73-kernel benchmark. It is not yet a production language.
+This is **v1.0**: a real compiler, a real runtime, and a reproducible 73-kernel benchmark.
 
 ## Dashboard
 
@@ -28,12 +28,14 @@ Every number below comes from the latest full run (`docs/RESULTS_50.md`, regener
 | Parity failures (XL vs the C reference) | **0** |
 | Special-value parity failures | **0** (over 49 float kernels) |
 | Compiler tests | **59**, all green |
-| Speedup vs C `-O2` (geomean) | **5.75x** |
-| Speedup vs C at the *same* flags (geomean) | **2.48x** |
-| Speedup vs C++ (same source, g++) (geomean) | **2.05x** |
-| Speedup vs hand-written AVX2 asm (3-kernel subset) | **1.02x** (3/3) |
-| Speedup vs C native control (geomean) | **5.36x** |
-| Median run-to-run spread | **57%** on this 2-core laptop (loaded) |
+| Speedup vs C `-O2` (geomean) | **6.29x** (73/73 win) |
+| Speedup vs C at the *same* flags (geomean) | **2.37x** (60/73 win) |
+| Speedup vs C++ (same source, g++) (geomean) | **2.33x** (60/73 win) |
+| Speedup vs hand-written AVX2 asm (3-kernel subset) | **0.93x** (1/3) |
+| Speedup vs C native control (geomean) | **5.65x** (71/73 win) |
+| Median run-to-run spread | **37%** on this 2-core laptop (loaded) |
+
+The asm subset is 3 kernels on a machine with 37% median spread: its ratio moves by more than its value between runs, so read it as a tie, not a claim.
 
 See [`docs/RESULTS_50.md`](docs/RESULTS_50.md), [`docs/XPv4_CONTEXT.md`](docs/XPv4_CONTEXT.md), and the [Interactive Showcase](https://bahira.github.io/xeno-lang/) for full leaderboards, XPv4 retrieval benchmarks, and reproducibility instructions.
 

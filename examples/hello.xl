@@ -1,0 +1,45 @@
+// hello.xl - the first XL program.
+// Build and run:  python examples/build.py hello
+//
+// Shows the whole surface a newcomer needs: a const, a record passed by value,
+// print/newline, an owned str, a for loop and a ternary.
+
+const N: usize = 4
+
+struct Pair { a: f32 b: f32 }
+
+// Records are values: `p` is copied into this call.
+fn mid(p: Pair) -> f32 { return (p.a + p.b) * 0.5 }
+
+@export
+fn run() -> void {
+  print("hello, xeno")
+  newline()
+
+  // str_concat allocates: it must reach str_free (no GC in XL).
+  let s: str = str_concat("XL v", "1.0")
+  print(s)
+  print(" is ")
+  print(str_len(s))
+  print(" bytes")
+  newline()
+  str_free(s)
+
+  let p: Pair          // zero-initialized, then built field by field
+  p.a = 2.0
+  p.b = 5.0
+  print("mid = ")
+  print(mid(p))
+  newline()
+
+  for i in 0..N {
+    print(i)
+    print(" ")
+  }
+  newline()
+
+  // No ternary on str: print takes a scalar, so branch instead.
+  let x: f32 = -1.5
+  if x > 0.0 { print("positive") } else { print("not positive") }
+  newline()
+}

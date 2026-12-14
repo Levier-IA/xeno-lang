@@ -13,9 +13,9 @@ Status legend: [ ] todo, [~] in progress, [x] done, [!] blocked/negative result.
 | D2 | Language spec v0.1 | `docs/LANGUAGE.md` | [x] |
 | D3 | Compiler `xlc` (lexer, parser, shape checker, C99 codegen) | `xlc.py` | [x] |
 | D4 | Runtime header (math, bit ops, RNG, XENO/SPEAR primitives) | `runtime/xl_runtime.h` | [x] |
-| D5 | 50-kernel benchmark suite in XL + C reference | `bench/kernels.xl`, `bench/cref.c` | [~] |
+| D5 | 73-kernel benchmark suite in XL + C reference | `bench/kernels.xl`, `bench/cref.c` | [x] |
 | D6 | Benchmark runner + generated drivers | `bench/run_bench.py` | [x] |
-| D7 | Results report (honest wins/losses) | `docs/RESULTS_50.md` | [ ] |
+| D7 | Results report (honest wins/losses) | `docs/RESULTS_50.md` | [x] |
 | D8 | Tests (compiler + runtime + parity) | `tests/` | [x] |
 
 ## 2. Language thesis

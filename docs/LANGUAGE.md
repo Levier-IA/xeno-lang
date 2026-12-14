@@ -1,4 +1,4 @@
-# XL v0.1 - Xeno-AI Language reference
+# XL v1.0 - Xeno-AI Language reference
 
 XL is a statically shaped, fast-math array language that compiles to C99.
 Everything is a scalar, a flat row-major array, a fixed-size record, or an
