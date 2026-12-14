@@ -1,22 +1,20 @@
-// tiny_gpt.xl - a complete pre-norm GPT forward pass in XL.
+// tiny_gpt.xl - a tiny decoder-only Transformer with prefill and KV-cache decode.
 //
-// Two transformer blocks (RMSNorm -> causal multi-head attention -> residual
-// -> RMSNorm -> SwiGLU MLP -> residual), then a final RMSNorm and the lm_head
-// for the last position. Every weight lives in one flat array `w` (the layout
-// below) so the ABI is one kernel:
+// Architecture: token + learned position embeddings, two pre-norm Transformer
+// blocks (RMSNorm -> causal multi-head attention -> residual -> RMSNorm ->
+// SwiGLU MLP -> residual), final RMSNorm and language-model head.
 //
-//   @export fn forward(logits: f32[VOCAB], tokens: usize[SEQ], w: f32[WT])
-//
-// The Python test tests/test_gpt_forward.py fills `w`, runs this kernel and
-// compares the logits with a numpy reference of the same math.
-//
-// Layout of w (row-major [out][in] matrices):
-//   tok_emb   [VOCAB][D]
-//   for each layer:
+// Weight layout (all matrices row-major [out][in]):
+//   token_embedding [VOCAB][D]
+//   position_embedding [SEQ][D]
+//   per layer:
 //     rms1_gamma [D], wq [D][D], wk [D][D], wv [D][D], wo [D][D],
-//     rms2_gamma [D], wgate [D][FF], wup [D][FF], wdown [FF][D]
-//   rms_gamma [D]
-//   lm_head   [VOCAB][D]
+//     rms2_gamma [D], wgate [FF][D], wup [FF][D], wdown [D][FF]
+//   final_rms_gamma [D]
+//   lm_head [VOCAB][D]
+//
+// The exported decode() function writes one K/V row per layer into caller-owned
+// caches. Call positions in order 0..SEQ-1. The caller must pass 0 <= pos < SEQ.
 
 const SEQ: usize = 8
 const D: usize = 32
@@ -27,12 +25,13 @@ const VOCAB: usize = 32
 const LAYERS: usize = 2
 
 const EMB: usize = VOCAB * D
+const POS: usize = EMB
+const BASE: usize = POS + SEQ * D
 const LAYER_W: usize = D + 4 * D * D + D + 2 * D * FF + FF * D
-const NORM: usize = EMB + LAYERS * LAYER_W
+const NORM: usize = BASE + LAYERS * LAYER_W
 const LM: usize = NORM + D
 const WT: usize = LM + VOCAB * D
 
-// out[i] = sum_k w[off + i * N + k] * x[k]
 fn matvec<M: usize, N: usize>(out: f32[M], w: f32[WT], off: usize, x: f32[N]) -> void {
   for i in 0..M {
     let acc: f32 = 0.0
@@ -41,7 +40,6 @@ fn matvec<M: usize, N: usize>(out: f32[M], w: f32[WT], off: usize, x: f32[N]) ->
   }
 }
 
-// out = x / rms(x) * w[goff ...]
 fn rmsnorm_row(out: f32[D], x: f32[D], w: f32[WT], goff: usize) -> void {
   let s: f32 = 0.0
   for d in 0..D { s += x[d] * x[d] }
@@ -49,8 +47,7 @@ fn rmsnorm_row(out: f32[D], x: f32[D], w: f32[WT], goff: usize) -> void {
   for d in 0..D { out[d] = x[d] / rs * w[goff + d] }
 }
 
-// causal multi-head attention over the full D-wide Q/K/V rows
-fn attn(out: f32[SEQ][D], q: f32[SEQ][D], k: f32[SEQ][D], v: f32[SEQ][D]) -> void {
+fn attn_full(out: f32[SEQ][D], q: f32[SEQ][D], k: f32[SEQ][D], v: f32[SEQ][D]) -> void {
   let s: f32[SEQ]
   for hh in 0..HEADS {
     let ho: usize = hh * HD
@@ -59,7 +56,7 @@ fn attn(out: f32[SEQ][D], q: f32[SEQ][D], k: f32[SEQ][D], v: f32[SEQ][D]) -> voi
         if j <= i {
           let acc: f32 = 0.0
           for d in 0..HD { acc += q[i, ho + d] * k[j, ho + d] }
-          s[j] = acc * (1.0 / f32(HD))
+          s[j] = acc * (1.0 / sqrt(f32(HD)))
         } else {
           s[j] = -1e30
         }
@@ -80,15 +77,46 @@ fn attn(out: f32[SEQ][D], q: f32[SEQ][D], k: f32[SEQ][D], v: f32[SEQ][D]) -> voi
   }
 }
 
+fn attn_decode(out: f32[D], q: f32[D], k_cache: f32[LAYERS][SEQ][D],
+               v_cache: f32[LAYERS][SEQ][D], layer: usize, pos: usize) -> void {
+  let s: f32[SEQ]
+  for hh in 0..HEADS {
+    let ho: usize = hh * HD
+    for j in 0..SEQ {
+      if j <= pos {
+        let acc: f32 = 0.0
+        for d in 0..HD { acc += q[ho + d] * k_cache[layer, j, ho + d] }
+        s[j] = acc * (1.0 / sqrt(f32(HD)))
+      } else {
+        s[j] = -1e30
+      }
+    }
+    let mx: f32 = s[0]
+    for j in 1..SEQ { if s[j] > mx { mx = s[j] } }
+    let sum: f32 = 0.0
+    for j in 0..SEQ {
+      s[j] = exp_fast(s[j] - mx)
+      sum += s[j]
+    }
+    for d in 0..HD {
+      let o: f32 = 0.0
+      for j in 0..SEQ { o += s[j] * v_cache[layer, j, ho + d] }
+      out[ho + d] = o / sum
+    }
+  }
+}
+
 @export
-fn forward(logits: f32[VOCAB], tokens: usize[SEQ], w: f32[WT]) -> void {
+fn forward(logits: f32[VOCAB], tokens: usize[SEQ], length: usize, w: f32[WT]) -> void {
   let h: f32[SEQ][D]
   for s in 0..SEQ {
-    for d in 0..D { h[s, d] = w[tokens[s] * D + d] }
+    for d in 0..D {
+      h[s, d] = w[tokens[s] * D + d] + w[POS + s * D + d]
+    }
   }
 
   for layer in 0..LAYERS {
-    let b: usize = EMB + layer * LAYER_W
+    let b: usize = BASE + layer * LAYER_W
     let qoff: usize = b + D
     let koff: usize = qoff + D * D
     let voff: usize = koff + D * D
@@ -98,7 +126,6 @@ fn forward(logits: f32[VOCAB], tokens: usize[SEQ], w: f32[WT]) -> void {
     let uoff: usize = goff + D * FF
     let doff: usize = uoff + D * FF
 
-    // 1. pre-norm + QKV
     let n: f32[SEQ][D]
     let q: f32[SEQ][D]
     let k: f32[SEQ][D]
@@ -110,16 +137,14 @@ fn forward(logits: f32[VOCAB], tokens: usize[SEQ], w: f32[WT]) -> void {
       matvec(v[s], w, voff, n[s])
     }
 
-    // 2. causal attention, out projection, residual
     let a: f32[SEQ][D]
-    attn(a, q, k, v)
+    attn_full(a, q, k, v)
     let o: f32[SEQ][D]
     for s in 0..SEQ {
       matvec(o[s], w, ooff, a[s])
       for d in 0..D { h[s, d] += o[s, d] }
     }
 
-    // 3. pre-norm + SwiGLU MLP, residual
     let n2: f32[SEQ][D]
     let g: f32[SEQ][FF]
     let u: f32[SEQ][FF]
@@ -138,8 +163,61 @@ fn forward(logits: f32[VOCAB], tokens: usize[SEQ], w: f32[WT]) -> void {
     }
   }
 
-  // final norm + lm_head for the last position
   let hn: f32[SEQ][D]
   for s in 0..SEQ { rmsnorm_row(hn[s], h[s], w, NORM) }
-  matvec(logits, w, LM, hn[SEQ - 1])
+  matvec(logits, w, LM, hn[length - 1])
+}
+
+@export
+fn decode(logits: f32[VOCAB], token: usize, pos: usize, w: f32[WT],
+          k_cache: f32[LAYERS][SEQ][D], v_cache: f32[LAYERS][SEQ][D]) -> void {
+  let h: f32[D]
+  for d in 0..D { h[d] = w[token * D + d] + w[POS + pos * D + d] }
+
+  for layer in 0..LAYERS {
+    let b: usize = BASE + layer * LAYER_W
+    let qoff: usize = b + D
+    let koff: usize = qoff + D * D
+    let voff: usize = koff + D * D
+    let ooff: usize = voff + D * D
+    let r2: usize = ooff + D * D
+    let goff: usize = r2 + D
+    let uoff: usize = goff + D * FF
+    let doff: usize = uoff + D * FF
+
+    let n: f32[D]
+    let q: f32[D]
+    let k: f32[D]
+    let v: f32[D]
+    rmsnorm_row(n, h, w, b)
+    matvec(q, w, qoff, n)
+    matvec(k, w, koff, n)
+    matvec(v, w, voff, n)
+    for d in 0..D {
+      k_cache[layer, pos, d] = k[d]
+      v_cache[layer, pos, d] = v[d]
+    }
+
+    let a: f32[D]
+    attn_decode(a, q, k_cache, v_cache, layer, pos)
+    let o: f32[D]
+    matvec(o, w, ooff, a)
+    for d in 0..D { h[d] += o[d] }
+
+    let n2: f32[D]
+    let g: f32[FF]
+    let u: f32[FF]
+    rmsnorm_row(n2, h, w, r2)
+    matvec(g, w, goff, n2)
+    matvec(u, w, uoff, n2)
+    for f in 0..FF { g[f] = g[f] / (1.0 + exp_fast(-g[f])) * u[f] }
+
+    let m: f32[D]
+    matvec(m, w, doff, g)
+    for d in 0..D { h[d] += m[d] }
+  }
+
+  let hn: f32[D]
+  rmsnorm_row(hn, h, w, NORM)
+  matvec(logits, w, LM, hn)
 }
