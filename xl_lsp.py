@@ -148,5 +148,10 @@ class Server:
         return self.exit_code
 
 
+def main() -> int:
+    """Console-script entry point installed as xl-lsp."""
+    return Server().run()
+
+
 if __name__ == "__main__":
-    raise SystemExit(Server().run())
+    raise SystemExit(main())
