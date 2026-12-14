@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Forward-pass parity for examples/tiny_gpt.xl against a numpy reference.
+"""Full-sequence and incremental KV-cache parity for the XL tiny GPT.
 
-Compiles the XL GPT forward pass, runs it through the emitted C on
-deterministic weights, and compares the 32 logits with a numpy implementation
-of the same math (float64 reference, so the check is on the algorithm, not on
-float rounding). Also checks that the argmax token agrees.
+Both exported XL paths are compiled to C and checked against a NumPy reference:
+- forward(): full causal prefill, with a variable active prefix length.
+- decode(): one-token decode with caller-owned per-layer K/V caches.
 
 Run: python tests/test_gpt_forward.py
 """
@@ -24,8 +23,10 @@ import xlc  # noqa: E402
 
 SEQ, D, HEADS, HD, FF, VOCAB, LAYERS = 8, 32, 2, 16, 64, 32, 2
 EMB = VOCAB * D
+POS = EMB
+BASE = POS + SEQ * D
 LAYER_W = D + 4 * D * D + D + 2 * D * FF + FF * D
-NORM = EMB + LAYERS * LAYER_W
+NORM = BASE + LAYERS * LAYER_W
 LM = NORM + D
 WT = LM + VOCAB * D
 
@@ -36,57 +37,72 @@ def make_weights():
 
 
 def reference(w64, tokens):
-    W = w64
-    h = np.stack([W[tokens[s] * D:(tokens[s] + 1) * D] for s in range(SEQ)])
+    w = w64
+    n_tokens = len(tokens)
+    h = np.stack([
+        w[tokens[s] * D:(tokens[s] + 1) * D]
+        + w[POS + s * D:POS + (s + 1) * D]
+        for s in range(n_tokens)
+    ])
 
     def rmsnorm(x, goff):
         rs = np.sqrt((x * x).sum(axis=-1, keepdims=True) / D + 1e-6)
-        return x / rs * W[goff:goff + D]
+        return x / rs * w[goff:goff + D]
 
-    def matvec(off, x, M, N):
-        return (W[off:off + M * N].reshape(M, N) @ x.T).T
+    def matvec(off, x, rows, cols):
+        return (w[off:off + rows * cols].reshape(rows, cols) @ x.T).T
 
     for layer in range(LAYERS):
-        b = EMB + layer * LAYER_W
-        qoff, koff, voff, ooff = b + D, b + D + D * D, b + D + 2 * D * D, b + D + 3 * D * D
+        b = BASE + layer * LAYER_W
+        qoff = b + D
+        koff = qoff + D * D
+        voff = koff + D * D
+        ooff = voff + D * D
         r2 = ooff + D * D
         goff = r2 + D
         uoff = goff + D * FF
         doff = uoff + D * FF
 
         n = rmsnorm(h, b)
-        q, k, v = matvec(qoff, n, D, D), matvec(koff, n, D, D), matvec(voff, n, D, D)
+        q = matvec(qoff, n, D, D)
+        k = matvec(koff, n, D, D)
+        v = matvec(voff, n, D, D)
 
         a = np.zeros_like(q)
         for hh in range(HEADS):
             ho = hh * HD
-            qh, kh, vh = q[:, ho:ho + HD], k[:, ho:ho + HD], v[:, ho:ho + HD]
-            s = qh @ kh.T * (1.0 / HD)
-            s[np.triu_indices(SEQ, 1)] = -np.inf
-            s = s - s.max(axis=1, keepdims=True)
-            p = np.exp(s)
-            p /= p.sum(axis=1, keepdims=True)
-            a[:, ho:ho + HD] = p @ vh
+            qh = q[:, ho:ho + HD]
+            kh = k[:, ho:ho + HD]
+            vh = v[:, ho:ho + HD]
+            scores = qh @ kh.T * (1.0 / np.sqrt(HD))
+            scores[np.triu_indices(n_tokens, 1)] = -np.inf
+            scores -= scores.max(axis=1, keepdims=True)
+            probs = np.exp(scores)
+            probs /= probs.sum(axis=1, keepdims=True)
+            a[:, ho:ho + HD] = probs @ vh
 
         h = h + matvec(ooff, a, D, D)
         n2 = rmsnorm(h, r2)
-        g = matvec(goff, n2, FF, D)
-        u = matvec(uoff, n2, FF, D)
-        g = g / (1.0 + np.exp(-g)) * u
-        h = h + matvec(doff, g, D, FF)
+        gate = matvec(goff, n2, FF, D)
+        up = matvec(uoff, n2, FF, D)
+        gate = gate / (1.0 + np.exp(-gate)) * up
+        h = h + matvec(doff, gate, D, FF)
 
-    hn = rmsnorm(h, NORM)
-    return matvec(LM, hn[-1], VOCAB, D)
+    hn = rmsnorm(h[-1], NORM)
+    return w[LM:LM + VOCAB * D].reshape(VOCAB, D) @ hn
 
 
 class TestGptForward(unittest.TestCase):
-    def test_logits_match_numpy(self):
+    def test_prefill_and_kv_decode_match_numpy(self):
         src_path = os.path.join(ROOT, "examples", "tiny_gpt.xl")
         with open(src_path, encoding="utf-8") as fh:
             code, manifest = xlc.compile_source(fh.read())
-        self.assertEqual([m["name"] for m in manifest], ["forward"])
-        lens = {a["name"]: a["len"] for a in manifest[0]["args"]}
-        self.assertEqual(lens, {"logits": VOCAB, "tokens": SEQ, "w": WT})
+
+        self.assertEqual([m["name"] for m in manifest], ["forward", "decode"])
+        self.assertEqual([a["name"] for a in manifest[0]["args"]],
+                         ["logits", "tokens", "length", "w"])
+        self.assertEqual([a["name"] for a in manifest[1]["args"]],
+                         ["logits", "token", "pos", "w", "k_cache", "v_cache"])
 
         driver = r"""
 #include <stdio.h>
@@ -95,11 +111,21 @@ class TestGptForward(unittest.TestCase):
 int main(void) {
   static float w[WT];
   static size_t tokens[SEQ];
+  static float kc[LAYERS][SEQ][D];
+  static float vc[LAYERS][SEQ][D];
   for (int i = 0; i < WT; ++i) w[i] = sinf((float)i * 0.017f) * 0.3f;
   for (int s = 0; s < SEQ; ++s) tokens[s] = (size_t)((s * 7 + 3) % VOCAB);
-  float logits[VOCAB];
-  xl_forward(logits, tokens, w);
-  for (int v = 0; v < VOCAB; ++v) printf("%.9g\n", logits[v]);
+
+  for (size_t length = 1; length <= SEQ; ++length) {
+    float prefill[VOCAB], decode[VOCAB];
+    xl_forward(prefill, tokens, length, w);
+    xl_decode(decode, tokens[length - 1], length - 1, w, &kc[0][0][0], &vc[0][0][0]);
+    printf("P %zu", length);
+    for (int v = 0; v < VOCAB; ++v) printf(" %.9g", prefill[v]);
+    printf("\nD %zu", length);
+    for (int v = 0; v < VOCAB; ++v) printf(" %.9g", decode[v]);
+    printf("\n");
+  }
   return 0;
 }
 """
@@ -107,25 +133,37 @@ int main(void) {
             c_path = os.path.join(d, "out.c")
             drv = os.path.join(d, "drv.c")
             exe = os.path.join(d, "drv.exe" if os.name == "nt" else "drv")
-            open(c_path, "w", encoding="utf-8").write(code)
-            open(drv, "w", encoding="utf-8").write(driver)
+            with open(c_path, "w", encoding="utf-8") as fh:
+                fh.write(code)
+            with open(drv, "w", encoding="utf-8") as fh:
+                fh.write(driver)
             cmd = ["gcc", "-O2", "-std=c11", "-I", os.path.join(ROOT, "runtime"),
-                   f"-DWT={WT}", f"-DSEQ={SEQ}", f"-DVOCAB={VOCAB}", drv, "-lm", "-o", exe]
-            r = subprocess.run(cmd, capture_output=True, text=True)
-            self.assertEqual(r.returncode, 0, r.stderr)
-            r = subprocess.run([exe], capture_output=True, text=True)
-            self.assertEqual(r.returncode, 0, r.stderr)
-            got = np.array([float(v) for v in r.stdout.split()], dtype=np.float64)
+                   f"-DWT={WT}", f"-DSEQ={SEQ}", f"-DVOCAB={VOCAB}",
+                   f"-DLAYERS={LAYERS}", f"-DD={D}", drv, "-lm", "-o", exe]
+            built = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertEqual(built.returncode, 0, built.stderr)
+            ran = subprocess.run([exe], capture_output=True, text=True)
+            self.assertEqual(ran.returncode, 0, ran.stderr)
+            rows = {}
+            for line in ran.stdout.splitlines():
+                parts = line.split()
+                rows[(parts[0], int(parts[1]))] = np.asarray(parts[2:], dtype=np.float64)
 
-        w = make_weights()
+        w = make_weights().astype(np.float64)
         tokens = [(s * 7 + 3) % VOCAB for s in range(SEQ)]
-        ref = reference(w.astype(np.float64), tokens)
-
-        scale = max(1.0, float(np.abs(ref).max()))
-        max_diff = float(np.abs(got - ref).max())
-        self.assertLess(max_diff, 1e-3 * scale, f"max |xl - numpy| = {max_diff:.3e}")
-        self.assertEqual(int(np.argmax(got)), int(np.argmax(ref)))
-        self.assertFalse(np.any(np.isnan(got)))
+        for length in range(1, SEQ + 1):
+            ref = reference(w, tokens[:length])
+            prefill = rows[("P", length)]
+            decode = rows[("D", length)]
+            scale = max(1.0, float(np.abs(ref).max()))
+            self.assertLess(float(np.abs(prefill - ref).max()), 1e-3 * scale,
+                            f"prefill mismatch at prefix {length}")
+            self.assertLess(float(np.abs(decode - ref).max()), 1e-3 * scale,
+                            f"cached decode mismatch at prefix {length}")
+            self.assertEqual(int(np.argmax(prefill)), int(np.argmax(ref)))
+            self.assertEqual(int(np.argmax(decode)), int(np.argmax(ref)))
+            self.assertFalse(np.any(np.isnan(prefill)))
+            self.assertFalse(np.any(np.isnan(decode)))
 
 
 if __name__ == "__main__":
