@@ -2,12 +2,21 @@
   "name": "xeno-lang",
   "owner": "bahira",
   "visibility": "public",
-  "version": "1.0.0",
-  "role": "Statically shaped AI-native language compiling to C99/AVX2/NEON with 73 parity-verified benchmark kernels",
+  "version": "1.2.0",
+  "role": "Statically shaped AI-native language compiling to C99 with SIMD and experimental CUDA/WGSL code generation",
   "test_cmd": "python tests/test_xlc.py && python bench/verify_codex.py",
   "bench_cmd": "python bench/run_bench.py",
   "public_urls": {
     "github_pages": "https://bahira.github.io/xeno-lang/"
   },
-  "key_files": ["README.md", "CHANGELOG.md", "docs/RELEASE_v1.0.md", "docs/RESULTS_50.md", "docs/XPv4_CONTEXT.md", "bench/run_bench.py", "pyproject.toml"]
+  "key_files": [
+    "README.md",
+    "CHANGELOG.md",
+    "docs/VERIFIED.md",
+    "docs/RESULTS_50.md",
+    "docs/XPv4_CONTEXT.md",
+    "bench/run_bench.py",
+    "pyproject.toml",
+    "xl_lsp.py"
+  ]
 }
