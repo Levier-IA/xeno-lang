@@ -18,7 +18,6 @@
 A small, statically shaped, AI-native language that compiles to C99.
 This is **v1.2.0**: a real compiler, a real runtime, a reproducible 73-kernel benchmark, and CUDA / WGSL code generation. GPU execution measurements are documented separately with their hardware and verification limits.
 =======
-This is **v1.2**: a real compiler, a real runtime, a reproducible 73-kernel benchmark, and GPU codegen that has executed on a Tesla T4.
 >>>>>>> 2220954 (feat(showcase): autodiff and XENO codec demos with real terminal cards -- tools/make_showcase.py runs the examples and renders docs/assets/showcase (autodiff.gif, xeno.png) used by the README)
 
 ## Quick start
