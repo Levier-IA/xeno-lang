@@ -9,7 +9,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versions follow
 ### Added
 - LSP server `xl_lsp.py` (live diagnostics from the real parser/checker),
   tested by `tests/test_lsp.py`, with editor setup in `docs/LSP.md`.
-- PyPI packaging: the wheel installs in a clean virtualenv (`xlc 1.1.0` was
+- PyPI packaging: the wheel installs in a clean virtualenv (`xlc 1.2.0` was
   checked; the runtime header and the libraries ship under `share/xl/`), and
   `.github/workflows/publish.yml` publishes on tags with trusted publishing.
 - `examples/tensor_demo.xl`.
