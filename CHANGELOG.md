@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Incremental tiny-GPT inference example with learned position embeddings and per-layer K/V cache (`examples/tiny_gpt.xl`, `examples/tiny_gpt_infer.py`). Full prefill and cached decode are compared against an independent NumPy reference at every prefix length.
+- Installable `xlc-gpu` and `xl-lsp` console commands, with CI coverage for the wheel contents and command startup.
+
+### Fixed
+- Removed stale Git conflict markers from the README and aligned the supported-version/security metadata with v1.2.x.
+
 All notable changes to XL (Xeno-AI Language) are recorded here.
 Format: [Keep a Changelog](https://keepachangelog.com/), versions follow
 [Semantic Versioning](https://semver.org/).
