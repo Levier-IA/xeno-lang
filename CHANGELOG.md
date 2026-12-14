@@ -4,6 +4,18 @@ All notable changes to XL (Xeno-AI Language) are recorded here.
 Format: [Keep a Changelog](https://keepachangelog.com/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-12-14
+
+### Added
+- LSP server `xl_lsp.py` (live diagnostics from the real parser/checker),
+  tested by `tests/test_lsp.py`, with editor setup in `docs/LSP.md`.
+- PyPI packaging: the wheel installs in a clean virtualenv (`xlc 1.1.0` was
+  checked; the runtime header and the libraries ship under `share/xl/`), and
+  `.github/workflows/publish.yml` publishes on tags with trusted publishing.
+- `examples/tensor_demo.xl`.
+- Compiler robustness: invalid UTF-8 and too-deeply-nested input now produce a
+  diagnostic instead of an internal error (`docs/v1.0/ROBUSTNESS.md`).
+
 ## [1.1.0] - 2026-12-14
 
 ### Added
