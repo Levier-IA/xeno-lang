@@ -45,11 +45,11 @@ jobs:
           test -f /tmp/xl-venv/share/xl/lib/xeno.xl
           /tmp/xl-venv/bin/python - <<'PY'
           import json
-          import subprocess
+          import re
 
           def frame(message):
               body = json.dumps(message, separators=(",", ":"))
-              return f"Content-Length: {len(body.encode())}\\r\\n\\r\\n{body}"
+              return f"Content-Length: {len(body.encode())}\r\n\r\n{body}"
 
           payload = (
               frame({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
@@ -61,7 +61,8 @@ jobs:
               capture_output=True, timeout=10,
           )
           assert result.returncode == 0, result.stderr
-          assert '"id":1' in result.stdout and '"id":2' in result.stdout, result.stdout
+          assert re.search(r'"id"\s*:\s*1', result.stdout), result.stdout
+          assert re.search(r'"id"\s*:\s*2', result.stdout), result.stdout
           print("xl-lsp initialize/shutdown smoke: PASS")
           PY
       - name: Codex claims
