@@ -24,10 +24,10 @@ classifiers = [
   "Topic :: Software Development :: Compilers",
   "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
+
 dependencies = []
 
 [project.optional-dependencies]
-# lib/xpv4py.py and lib/xenopy.py bind the XL libraries through numpy arrays.
 numpy = ["numpy"]
 build = ["build>=1.0"]
 
@@ -40,17 +40,14 @@ DOI = "https://doi.org/10.5281/zenodo.25120894"
 
 [project.scripts]
 xlc = "xlc:main"
+xl-lsp = "xl_lsp:main"
 
 [tool.setuptools]
-py-modules = ["xlc", "xlc_gpu"]
+py-modules = ["xlc", "xlc_gpu", "xl_lsp"]
 
 [tool.setuptools.dynamic]
 version = { attr = "xlc.__version__" }
 
-# The compiler reads no data files: it emits `#include "xl_runtime.h"` and
-# resolves `import` relative to the importing .xl file. These ship the runtime
-# header and the XL libraries so an installed toolchain is self-contained:
-#   gcc -I"$(python -c 'import sys;print(sys.prefix)')/share/xl/runtime" ...
 [tool.setuptools.data-files]
 "share/xl/runtime" = ["runtime/xl_runtime.h", "runtime/xl_v04.h"]
 "share/xl/lib" = ["lib/xl.h", "lib/xl.c", "lib/*.xl"]
