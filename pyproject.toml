@@ -40,6 +40,7 @@ DOI = "https://doi.org/10.5281/zenodo.25120894"
 
 [project.scripts]
 xlc = "xlc:main"
+xlc-gpu = "xlc_gpu:cli"
 xl-lsp = "xl_lsp:main"
 
 [tool.setuptools]
