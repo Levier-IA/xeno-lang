@@ -13,6 +13,14 @@ All notable changes to XL (Xeno-AI Language) are recorded here.
 Format: [Keep a Changelog](https://keepachangelog.com/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.2.1] - 2026-12-15
+
+### Added
+- README showcase: animated autodiff demo, XENO codec card and the PNG
+  benchmark charts (all rendered from real output by `tools/make_showcase.py`
+  and `bench/showcase_png.py`), plus the `autodiff_demo` / `xeno_demo`
+  examples.
+
 ## [1.2.0] - 2026-12-14
 
 ### Added
