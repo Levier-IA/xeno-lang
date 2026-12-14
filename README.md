@@ -39,6 +39,18 @@ The asm subset is 3 kernels on a machine with 37% median spread: its ratio moves
 
 See [`docs/RESULTS_50.md`](docs/RESULTS_50.md), [`docs/XPv4_CONTEXT.md`](docs/XPv4_CONTEXT.md), and the [Interactive Showcase](https://bahira.github.io/xeno-lang/) for full leaderboards, XPv4 retrieval benchmarks, and reproducibility instructions.
 
+## Showcase
+
+Three kernels every AI stack runs, with charts generated from the measured table ([`docs/showcase/`](docs/showcase/README.md)):
+
+| Kernel | XL | C `-O2` | XL vs `-O2` | XL vs C at the same flags |
+|---|---:|---:|---:|---:|
+| `attention_f32` (4 heads x 128 keys x 64 dims) | **777 us** | 22.89 ms | **29.45x** | **20.64x** |
+| `gemm_f32` (128x128 x 128x128) | **204 us** | 5.53 ms | **27.09x** | **22.93x** |
+| `softmax_f32` (256 rows x 128) | **56.7 us** | 450 us | **7.94x** | **6.45x** |
+
+Full write-up with the per-build tables and the honest caveats: [`docs/showcase/README.md`](docs/showcase/README.md).
+
 Applied elsewhere: [omega-inference](https://github.com/bahira/omega-inference) ports its exact integer margin table and acquire to XL and benchmarks them against Python and numpy - see the [report](https://bahira.github.io/omega-inference/) and [`benchmarks/xl/`](https://github.com/bahira/omega-inference/tree/main/benchmarks/xl).
 
 The XL kernels are checked bit for bit against the Python implementation (same margin table, same read counts, same winners), then timed against the pure-Python and numpy paths of the same library (one full run on a loaded machine (ratios move up to 3x with the load), i64-safe regime):

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="510" viewBox="0 0 960 510" role="img" aria-label="XL vs C on attention_f32">
+<rect x="1" y="1" width="958" height="508" rx="14" fill="#0d1117" stroke="#30363d"/>
+<text x="40" y="52" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#e6edf3">attention_f32 - XL vs the C baselines</text>
+<text x="40" y="78" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#8b949e">Scaled dot-product attention - the core of every transformer</text>
+<text x="40" y="100" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#8b949e">lower is better - log scale - median of 5 trials, min across 3 rounds - i7-7660U, gcc 15.2</text>
+<text x="290" y="152" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#e6edf3">XL (this language)</text>
+<rect x="300" y="140" width="6" height="18" rx="4" fill="#58a6ff"/>
+<text x="316" y="154" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">777.1 us</text>
+<text x="290" y="216" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#8b949e">C -O2</text>
+<rect x="300" y="204" width="520" height="18" rx="4" fill="#8b949e"/>
+<text x="830" y="218" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">22.89 ms</text>
+<text x="290" y="280" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#8b949e">C equal flags</text>
+<rect x="300" y="268" width="465" height="18" rx="4" fill="#8b949e"/>
+<text x="775" y="282" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">16.04 ms</text>
+<text x="290" y="344" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#8b949e">C++</text>
+<rect x="300" y="332" width="492" height="18" rx="4" fill="#8b949e"/>
+<text x="802" y="346" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">19.08 ms</text>
+<text x="290" y="408" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#8b949e">C native</text>
+<rect x="300" y="396" width="480" height="18" rx="4" fill="#8b949e"/>
+<text x="790" y="410" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">17.75 ms</text>
+<text x="40" y="478" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#3fb950">XL is 29.45x faster than C -O2 and 20.64x faster than C at the same flags</text>
+<text x="40" y="502" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#8b949e">parity PASS - special values PASS - median run-to-run spread 54% - every number from docs/RESULTS_50.md</text>
+</svg>
