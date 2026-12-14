@@ -107,7 +107,7 @@ fn attn_decode(out: f32[D], q: f32[D], k_cache: f32[LAYERS][SEQ][D],
 }
 
 @export
-fn forward(logits: f32[VOCAB], tokens: usize[SEQ], length: usize, w: f32[WT]) -> void {
+fn forward(logits: f32[VOCAB], tokens: usize[SEQ], length: usize, w: f32[WT],\n          k_cache: f32[LAYERS][SEQ][D], v_cache: f32[LAYERS][SEQ][D]) -> void {
   let h: f32[SEQ][D]
   for s in 0..SEQ {
     for d in 0..D {
@@ -135,6 +135,12 @@ fn forward(logits: f32[VOCAB], tokens: usize[SEQ], length: usize, w: f32[WT]) ->
       matvec(q[s], w, qoff, n[s])
       matvec(k[s], w, koff, n[s])
       matvec(v[s], w, voff, n[s])
+    }
+    for s in 0..length {
+      for d in 0..D {
+        k_cache[layer, s, d] = k[s, d]
+        v_cache[layer, s, d] = v[s, d]
+      }
     }
 
     let a: f32[SEQ][D]
