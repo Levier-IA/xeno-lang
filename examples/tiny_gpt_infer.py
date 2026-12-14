@@ -58,11 +58,15 @@ def build_decoder(tmp: str):
     if built.returncode:
         raise RuntimeError(built.stderr)
     library = ctypes.CDLL(lib_path)
+    forward = library.xl_forward
+    forward.argtypes = [FLOAT_P, ctypes.POINTER(ctypes.c_size_t), ctypes.c_size_t,
+                        FLOAT_P, FLOAT_P, FLOAT_P]
+    forward.restype = None
     decode = library.xl_decode
     decode.argtypes = [FLOAT_P, ctypes.c_size_t, ctypes.c_size_t,
                        FLOAT_P, FLOAT_P, FLOAT_P]
     decode.restype = None
-    return library, decode
+    return library, forward, decode
 
 
 def main() -> int:
@@ -97,17 +101,17 @@ def main() -> int:
         raise SystemExit(f"prompt exceeds the {SEQ}-token context")
 
     weights = load_weights(args.weights)
+    tokens = np.zeros(SEQ, dtype=np.uintp)
+    tokens[:len(prompt)] = prompt
     k_cache = np.zeros((LAYERS, SEQ, D), dtype=np.float32)
     v_cache = np.zeros_like(k_cache)
     logits = np.zeros(VOCAB, dtype=np.float32)
 
     with tempfile.TemporaryDirectory(prefix="xl-tiny-gpt-") as tmp:
-        _library, decode = build_decoder(tmp)
-        for pos, token in enumerate(prompt):
-            decode(logits.ctypes.data_as(FLOAT_P), token, pos,
-                   weights.ctypes.data_as(FLOAT_P),
-                   k_cache.ctypes.data_as(FLOAT_P),
-                   v_cache.ctypes.data_as(FLOAT_P))
+        _library, forward, decode = build_decoder(tmp)
+        forward(logits.ctypes.data_as(FLOAT_P), tokens.ctypes.data_as(ctypes.POINTER(ctypes.c_size_t)),
+                len(prompt), weights.ctypes.data_as(FLOAT_P),
+                k_cache.ctypes.data_as(FLOAT_P), v_cache.ctypes.data_as(FLOAT_P))
 
         generated = []
         for _ in range(min(args.steps, SEQ - len(prompt))):
