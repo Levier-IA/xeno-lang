@@ -1,0 +1,79 @@
+name: sanitizers
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '*.md'
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  asan-ubsan:
+    strategy:
+      fail-fast: false
+      matrix:
+        cc: [gcc, clang]
+    runs-on: ubuntu-latest
+    env:
+      # the tests allocate on purpose (heap/strings); leaks are not the target
+      ASAN_OPTIONS: detect_leaks=0
+      UBSAN_OPTIONS: print_stacktrace=1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ${{ matrix.cc }}
+      - name: Sanitizer flags
+        # -fno-sanitize-recover=all turns every UBSan report into a failure
+        run: |
+          echo "SAN=-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer" >> "$GITHUB_ENV"
+
+      # Each command below is the harness command (tests/test_xlc.py,
+      # bench/top10_v04_runner.py, .github/workflows/xeno-synthetic-parity.yml)
+      # plus $SAN, nothing else.
+
+      - name: Runtime header (strict build, as in test_runtime_header)
+        run: |
+          ${{ matrix.cc }} -std=c11 -O2 $SAN -Wall -Wextra -Werror \
+            -I runtime tests/test_runtime.c -lm -o rt_asan
+          ./rt_asan
+
+      - name: Runtime header (fast-math build, as in test_runtime_fast_math)
+        run: |
+          ${{ matrix.cc }} -std=c11 -O3 -mavx2 -mfma -ffast-math $SAN \
+            -Wall -Wextra -Werror -I runtime tests/test_runtime.c -lm -o rtf_asan
+          ./rtf_asan
+
+      - name: XENO synthetic parity (portable-c99 profile)
+        run: |
+          ${{ matrix.cc }} -O2 -std=c99 $SAN -Wall -Wextra -Werror \
+            tests/test_xeno_synthetic_parity.c -lm -o syn_asan
+          ./syn_asan
+
+      - name: XPv4 / XENO v0.4 runner (bench/top10_v04_runner.py)
+        run: |
+          ${{ matrix.cc }} -O3 -std=c99 $SAN -Wall -Wextra \
+            tests/test_v04_xeno_xpv4.c -lm -o v04_asan
+          ./v04_asan
+
+      - name: Plato's Key kernels (as in test_plato_kernels_match_c)
+        run: |
+          python xlc.py bench/kernels.xl -o kernels.c
+          ${{ matrix.cc }} -std=c11 -O2 $SAN -Wall -Wextra -Werror \
+            -I runtime tests/test_plato.c kernels.c bench/cref.c -lm -o plato_asan
+          ./plato_asan
+
+      # Not sanitized: tests/test_asm.c (bench/asm_kernels.c is hand-written
+      # inline AVX2 asm, which the sanitizers cannot instrument, so a run would
+      # only cover the C driver). The Python suites are not run here either:
+      # they invoke `gcc` by name, so they cannot be switched to ${{ matrix.cc }}.

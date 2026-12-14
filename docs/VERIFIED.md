@@ -1,0 +1,206 @@
+# Verified results (registry)
+
+This file records what was **actually run** on the dev machine, with the exact
+commands and outputs, and what was not. Any claim absent from this registry must
+be treated as unverified.
+
+## Environment
+
+- Windows 10, Intel64 Family 6 Model 142 Stepping 9 (i7-7660U class), AMD64.
+- gcc / g++ 15.2.0 (MinGW-w64, x86_64-posix-seh, MinGW-Builds project).
+- Python 3.10.4, numpy 2.2.6, PyYAML 6.0.3.
+- No clang, no libasan/libubsan, no nvcc / nvidia-smi / CUDA.
+- Clone: depth 1, branch `main` at `fb4a09a` (not at the `v1.0` / `v1.0.0` tags).
+- Timing numbers (benchmark ratios, ns) vary with machine load; parity
+  results, test pass/fail and compiler outputs are deterministic.
+
+## Reproduction commands
+
+```
+python tests/test_xlc.py
+python tests/test_generics.py
+python tests/test_simd_codegen.py
+python tests/test_print.py
+python tests/test_spear.py
+python tests/test_xeno.py
+python tests/test_xpv4.py
+python tests/test_xpv4py.py
+python tests/test_tensor.py
+python tests/test_autodiff.py
+python tests/test_gpu_and_simd.py
+python bench/run_bench.py --trials 3 --rounds 1 --no-native --report <tmp>/bench.md
+```
+
+## 1. Compiler suite: `tests/test_xlc.py`
+
+Command: `python tests/test_xlc.py`
+
+```
+Ran 59 tests in 68.592s
+
+OK
+```
+
+(exit code 0. Timings vary with machine load: the same suite took 12.5 s to
+39.8 s on other runs, same result.)
+
+- Covers parsing, typing, shapes, structs, heap/strings, modules, and the
+  end-to-end cases that build the generated C with gcc.
+- Limits: it compiles with the local MinGW gcc only; the fast-math and AVX2
+  code paths are exercised on x86-64, not on ARM.
+
+## 2. Library and binding suites
+
+Each was run from the repository root; `n` is the number of tests.
+
+| Command | Output | Exit |
+|---|---|---|
+| `python tests/test_generics.py` | `Ran 15 tests in 1.687s` `OK` | 0 |
+| `python tests/test_simd_codegen.py` | `Ran 11 tests in 40.563s` `OK` | 0 |
+| `python tests/test_print.py` | `Ran 1 test in 4.250s` `OK` | 0 |
+| `python tests/test_xeno.py` | `Ran 1 test in 14.087s` `OK` | 0 |
+| `python tests/test_xpv4.py` | `Ran 1 test in 2.132s` `OK` + the lines below | 0 |
+| `python tests/test_xpv4py.py` | `Ran 3 tests in 3.214s` `OK` | 0 |
+| `python tests/test_tensor.py` | `Ran 1 test in 16.850s` `OK` | 0 |
+| `python tests/test_autodiff.py` | `Ran 1 test in 7.233s` `OK` | 0 |
+| `python tests/test_gpu_and_simd.py` | `Ran 3 tests in 2.345s` `OK` | 0 |
+
+`test_xpv4.py` also prints (from the parity driver):
+
+```
+topk: 50 queries parity, pages visited 124/800, pruned queries 50
+ivf: mapped top-k 20/20 exact vs original space
+prepared: top-k 10/10 exact
+hamming: total 16413 parity, distance 32768
+m61: 40090 products parity (edges + 20000 random pairs)
+```
+
+`test_spear.py` (not in `ci.yml`'s list) passed with exit code 0 and printed:
+
+```
+--- parity (max abs error vs expf reference) ---
+  exp_fast 3.815e-06
+  softmax  1.417e-09
+  pareto   7.619e-08
+
+--- min of 3 runs, ns/element (XL vs C) ---
+  [O2] exp      XL   23.27 | C   19.07 |  0.82x
+  [O2] softmax  XL   27.47 | C   19.99 |  0.73x
+  [O2] pareto   XL   12.94 | C   11.47 |  0.89x
+  [XL] exp      XL    1.14 | C   23.27 | 20.41x
+  [XL] softmax  XL    1.83 | C   20.60 | 11.26x
+  [XL] pareto   XL    1.46 | C    9.28 |  6.36x
+```
+
+- Limits: the `x` ratios above are machine- and load-dependent (the runner
+  itself says the machine is shared; a previous run printed `108.65x` for
+  `[XL] exp`). The parity errors (`exp_fast 3.815e-06`, `softmax 1.417e-09`,
+  `pareto 7.619e-08`) are stable; the ratios are not.; `test_xpv4py.py` needs numpy, which was
+  installed here. `test_gpu_and_simd.py` generates the CUDA/WGSL sources but
+  only *executes* the C SIMD target with gcc: no GPU was run.
+
+## 3. Benchmark smoke: `bench/run_bench.py`
+
+Command (report written to a temp file, not to `docs/RESULTS_50.md`):
+
+```
+python bench/run_bench.py --trials 3 --rounds 1 --no-native --report <tmp>/bench.md
+```
+
+Output (exit code 0; only the tail was captured in this run, the earlier lines
+were truncated by the runner):
+
+```
+      parity failures: 0
+[5/5] report ...
+      wins vs C -O2: 68/73  geomean 4.34x
+      wins vs C equal flags: 54/73  geomean 2.37x
+      wins vs C++: 32/73  geomean 1.38x
+      wins vs asm subset: 3/3  geomean 1.21x
+      wins vs native: 0/0  geomean 0.00x
+      parity failures: 0
+      special-value parity failures: 0 (over 49 kernels)
+      scaling curve: N=16384: XL 35700.0 ns  N=65536: XL 117000.0 ns  N=262144: XL 688500.0 ns
+      median run-to-run spread: 0%
+```
+
+- `--no-native` skips the native control, hence `wins vs native: 0/0`.
+- Limits: `--trials 3 --rounds 1` is a smoke run, not the full `15`-trial
+  measurement behind `docs/RESULTS_50.md`; the geomeans move with machine load
+  from run to run (4.34x / 2.37x here, 5.83x / 2.09x on a previous run, 5.75x /
+  2.48x committed). The parity line (0 failures over 73 kernels, 49
+  special-value kernels) is the stable part.
+
+## 4. Standalone C test sources
+
+Each source was built with the same command the harness uses (see
+`tests/test_xlc.py`, `bench/top10_v04_runner.py`, `xeno-synthetic-parity.yml`)
+and run:
+
+```
+gcc -std=c11 -O2 -Wall -Wextra -Werror -I runtime tests/test_runtime.c -lm -o rt.exe
+./rt.exe                                   -> runtime OK                                  (rc 0)
+gcc -std=c11 -O2 -mavx2 -mfma -Wall -Wextra -Werror -I runtime tests/test_asm.c bench/asm_kernels.c bench/cref.c -lm -o asm.exe
+./asm.exe                                  -> asm OK (dot 11000.195312 vs 11000.095703)   (rc 0)
+gcc -O3 -std=c99 -Wall -Wextra tests/test_v04_xeno_xpv4.c -lm -o v04.exe
+./v04.exe                                  -> PASS v0.4 err=0 evals=80/512               (rc 0)
+gcc -O2 -std=c99 -Wall -Wextra -Werror tests/test_xeno_synthetic_parity.c -lm -o syn.exe
+./syn.exe                                  -> PASS: 60 cases (12 dims x 5 seeds) max_abs_err=0 (tol=0.0001)  (rc 0)
+python xlc.py bench/kernels.xl -o kernels.c
+gcc -std=c11 -O2 -Wall -Wextra -Werror -I runtime tests/test_plato.c kernels.c bench/cref.c -lm -o plato.exe
+./plato.exe                                -> plato OK (s=1.850087 true 1.85 s_C=1.850087 orth=1.89e-12 max|R_XL-R_C|=0.0e+00)  (rc 0)
+```
+
+- Limits: these were run on x86-64 with AVX2; the AVX2 asm test cannot run on a
+  machine without AVX2.
+
+## 5. Sanitizers: NOT verified locally
+
+Command attempted:
+
+```
+gcc -std=c11 -O2 -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Wextra -Werror -I runtime tests/test_runtime.c -lm -o rt_asan.exe
+```
+
+Output:
+
+```
+ld.exe: cannot find -lasan: No such file or directory
+ld.exe: cannot find -lubsan: No such file or directory
+collect2.exe: error: ld returned 1 exit status
+```
+
+The same link failure happened for `tests/test_v04_xeno_xpv4.c` and
+`tests/test_xeno_synthetic_parity.c`. MinGW here ships no libasan/libubsan, so
+the ASan/UBSan build can only run in CI
+(`.github/workflows/sanitizers.yml`).
+
+## Not verified
+
+- **ASan/UBSan runs**: impossible locally (no libasan/libubsan); CI only.
+- **clang**: not installed on this machine; the clang half of the sanitizer
+  matrix was never run here.
+- **GitHub Actions runs**: no workflow result was observed from here; the
+  YAML was only checked to parse.
+- **GPU targets**: the CUDA/WGSL sources are generated and checked as text,
+  but no GPU, nvcc or nvidia-smi exists here to run them.
+- **`docs/site.py`** and **`bench/verify_codex.py`**: not run in this pass.
+- **The tagged trees**: the suites above ran on `main` (`fb4a09a`), not on
+  the `v1.0` or `v1.0.0` tagged tree; the tags were only inspected through
+  `git show`.
+- **ARM/NEON paths**: no ARM hardware.
+- **Performance claims** of `README.md` / `docs/RESULTS_50.md`: not
+  re-measured at full trials; only the smoke run above was done.
+
+## Verdicts
+
+| Element | Verdict |
+|---|---|
+| `tests/test_xlc.py` (59 tests) | TRUE locally (MinGW gcc, Windows) |
+| All 10 other `tests/*.py` suites | TRUE locally (numpy present) |
+| 73-kernel benchmark parity, smoke settings | TRUE locally (0 failures, 49 special-value kernels) |
+| Standalone C tests (runtime, asm, v04, synthetic, plato) | TRUE locally (rc 0) |
+| ASan/UBSan on this machine | UNVERIFIABLE locally (CI) |
+| clang builds | UNVERIFIABLE (not installed) |
+| GPU targets executed | UNVERIFIABLE (no GPU) |
+| `v1.0` tree test status | UNVERIFIED (tests ran on `main`) |
