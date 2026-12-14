@@ -1,0 +1,48 @@
+// xeno_demo.xl - the XENO codec round trip on a real signal.
+// Build and run:  python examples/build.py xeno_demo
+//
+// XENO packs 8 weights per block: one shared bf16 exponent byte, then
+// sign | 3-bit exponent delta | 4-bit mantissa per weight = 9 bits/weight
+// instead of 32. The demo packs a wave, decodes it, and reports the error.
+import xeno
+
+@export
+fn run() -> void {
+  let x: f32[N]
+  let enc: u8[ENC_N]
+  let out: f32[N]
+
+  for i in 0..N {
+    // a repeating ramp with sharp jumps: friendly to neither codec
+    let t: f32 = f32(i % 100) * 0.1
+    x[i] = i % 200 < 100 ? t - 5.0 : 5.0 - t
+  }
+
+  xeno_pack(enc, x)
+  xeno_unpack(out, enc)
+
+  let max_err: f32 = 0.0
+  let sig: f32 = 0.0
+  for i in 0..N {
+    let d: f32 = x[i] - out[i]
+    let a: f32 = d < 0.0 ? -d : d
+    if a > max_err { max_err = a }
+    sig += x[i] * x[i]
+  }
+  sig = sqrt(sig / f32(N))
+  print("N = ")
+  print(N)
+  print(" floats -> ")
+  print(ENC_N)
+  print(" bytes (")
+  print(u32(ENC_N) * 8 / u32(N))
+  print(" bits/weight, ")
+  print(f32(u32(N) * 4) / f32(u32(ENC_N)))
+  print("x smaller)")
+  newline()
+  print("signal rms = ")
+  print(sig)
+  print("  max |x - xeno(x)| = ")
+  print(max_err)
+  newline()
+}

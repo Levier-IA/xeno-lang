@@ -1,0 +1,58 @@
+// autodiff_demo.xl - gradient descent with reverse-mode autodiff.
+// Build and run:  python examples/build.py autodiff_demo
+//
+// The tape records loss = (w * x - y)^2 and sweeps it backwards for the
+// analytic d(loss)/dw; the loop does plain gradient descent on w.
+// The sample is (x, y) = (2, 6), so the minimum sits at w = 3.
+import tensor
+import autodiff
+
+@export
+fn run() -> void {
+  let x: Tensor
+  tensor_init(&x, 1, 1)
+  x.data[0] = 2.0
+
+  // stored negated: the tape has add but no subtract
+  let y: Tensor
+  tensor_init(&y, 1, 1)
+  y.data[0] = -6.0
+
+  let w: Tensor
+  tensor_init(&w, 1, 1)
+  w.data[0] = 0.0
+
+  let lr: f32 = 0.02
+  for step in 0..16 {
+    let t: Tape
+    tape_init(&t)
+    let nw: usize = ad_leaf(&t, &w)
+    let nx: usize = ad_leaf(&t, &x)
+    let ny: usize = ad_leaf(&t, &y)
+    let p: usize = ad_matmul(&t, nw, nx)             // w * x
+    let e: usize = ad_add(&t, p, ny)                 // w * x - y
+    let loss: usize = ad_sum(&t, ad_mul(&t, e, e))   // (w * x - y)^2
+    ad_backward(&t)
+
+    let v: Tensor
+    let g: Tensor
+    ad_value(&t, loss, &v)
+    ad_grad(&t, nw, &g)
+
+    print("step ")
+    print(step)
+    print("  w = ")
+    print(w.data[0])
+    print("  loss = ")
+    print(v.data[0])
+    print("  dloss/dw = ")
+    print(g.data[0])
+    newline()
+
+    w.data[0] = w.data[0] - lr * g.data[0]
+  }
+  print("fitted w = ")
+  print(w.data[0])
+  print(" (target 3.0)")
+  newline()
+}

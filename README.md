@@ -1,4 +1,4 @@
-# XL - Xeno-AI Language
+﻿# XL - Xeno-AI Language
 
 [![CI](https://github.com/bahira/xeno-lang/actions/workflows/ci.yml/badge.svg)](https://github.com/bahira/xeno-lang/actions/workflows/ci.yml)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25120894.svg)](https://doi.org/10.5281/zenodo.25120894)
@@ -16,9 +16,10 @@
 </p>
 
 A small, statically shaped, AI-native language that compiles to C99.
-XL makes tensor shapes part of the type system, exposes AI primitives as builtins, and lets one backend specialize the same source for scalar or AVX2+FMA targets (and for CUDA / WGSL through `xlc_gpu.py`).
-
 This is **v1.2.0**: a real compiler, a real runtime, a reproducible 73-kernel benchmark, and CUDA / WGSL code generation. GPU execution measurements are documented separately with their hardware and verification limits.
+=======
+This is **v1.2**: a real compiler, a real runtime, a reproducible 73-kernel benchmark, and GPU codegen that has executed on a Tesla T4.
+>>>>>>> 2220954 (feat(showcase): autodiff and XENO codec demos with real terminal cards -- tools/make_showcase.py runs the examples and renders docs/assets/showcase (autodiff.gif, xeno.png) used by the README)
 
 ## Quick start
 
@@ -54,6 +55,20 @@ The asm subset is 3 kernels on a machine with 37% median spread: its ratio moves
 See [`docs/RESULTS_50.md`](docs/RESULTS_50.md), [`docs/XPv4_CONTEXT.md`](docs/XPv4_CONTEXT.md), and the [Interactive Showcase](https://bahira.github.io/xeno-lang/) for full leaderboards, XPv4 retrieval benchmarks, and reproducibility instructions.
 
 ## Showcase
+
+### Library demos
+
+Every terminal line below is real output, rendered by `tools/make_showcase.py`.
+
+Gradient descent on a reverse-mode autodiff tape - the tape records `loss = (w*x - y)^2`, sweeps it backwards for the analytic gradient, and the loop descends (`examples/autodiff_demo.xl`):
+
+![Reverse-mode autodiff gradient descent](https://raw.githubusercontent.com/bahira/xeno-lang/main/docs/assets/showcase/autodiff.gif)
+
+The XENO codec - 8 weights per block, one shared exponent, 9 bits per weight instead of 32 (`examples/xeno_demo.xl`):
+
+![XENO codec round trip](https://raw.githubusercontent.com/bahira/xeno-lang/main/docs/assets/showcase/xeno.png)
+
+### Kernel benchmarks
 
 Three kernels every AI stack runs, with charts generated from the measured table ([`docs/showcase/`](docs/showcase/README.md)):
 
