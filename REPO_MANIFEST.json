@@ -15,6 +15,11 @@
     "docs/VERIFIED.md",
     "docs/RESULTS_50.md",
     "docs/XPv4_CONTEXT.md",
+    "docs/INFERENCE.md",
+    "docs/AUDIT_2026-12-14.md",
+    "examples/tiny_gpt.xl",
+    "examples/tiny_gpt_infer.py",
+    "tests/test_gpt_forward.py",
     "bench/run_bench.py",
     "pyproject.toml",
     "xl_lsp.py"
