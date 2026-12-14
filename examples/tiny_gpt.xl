@@ -107,7 +107,8 @@ fn attn_decode(out: f32[D], q: f32[D], k_cache: f32[LAYERS][SEQ][D],
 }
 
 @export
-fn forward(logits: f32[VOCAB], tokens: usize[SEQ], length: usize, w: f32[WT],\n          k_cache: f32[LAYERS][SEQ][D], v_cache: f32[LAYERS][SEQ][D]) -> void {
+fn forward(logits: f32[VOCAB], tokens: usize[SEQ], length: usize, w: f32[WT],
+          k_cache: f32[LAYERS][SEQ][D], v_cache: f32[LAYERS][SEQ][D]) -> void {
   let h: f32[SEQ][D]
   for s in 0..SEQ {
     for d in 0..D {
