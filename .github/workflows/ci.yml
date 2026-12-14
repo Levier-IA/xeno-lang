@@ -46,6 +46,7 @@ jobs:
           /tmp/xl-venv/bin/python - <<'PY'
           import json
           import re
+          import subprocess
 
           def frame(message):
               body = json.dumps(message, separators=(",", ":"))
