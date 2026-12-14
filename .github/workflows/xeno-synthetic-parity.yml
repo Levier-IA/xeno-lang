@@ -75,10 +75,15 @@ jobs:
       - name: Send result back to Google Sheets & Drive
         run: |
           set -e
+          if [ -z "$BRIDGE_URL" ] || [ -z "$BRIDGE_SECRET" ]; then
+            echo "Bridge secrets not configured; skipping callback."
+            exit 0
+          fi
           STATUS=$([ "$JOB_STATUS" = "success" ] && echo "DONE" || echo "ERROR")
           cat parity-log-* > output.log 2>/dev/null || echo "No output" > output.log
           LOG_TAIL=$(tail -c 4000 output.log)
           FILE_B64=$(base64 -w 0 output.log)
+          export STATUS LOG_TAIL FILE_B64
           python3 - << 'PY'
           import json, os, urllib.request
           payload = {
@@ -93,7 +98,7 @@ jobs:
           req = urllib.request.Request(
               os.environ["BRIDGE_URL"],
               data=json.dumps(payload).encode("utf-8"),
-              headers={"Content-Type": "application/json"),
+              headers={"Content-Type": "application/json"},
               method="POST"
           )
           with urllib.request.urlopen(req, timeout=30) as resp:
