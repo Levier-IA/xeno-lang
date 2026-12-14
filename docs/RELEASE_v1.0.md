@@ -58,7 +58,9 @@ CI: `CI` and `XENO Synthetic Parity CI` (gcc/clang x portable-c99/avx2-fma,
   emits CUDA/WGSL that the tests only compile-check.
 - NEON was never compiled; only x86 AVX2+FMA is verified.
 - M11 (explicit SIMD + `@align(64)`) is partial: `int8_pack` missed its
-  2.0x target (0.76x measured, noisy) - `docs/goal/PLAN.md`.
+  2.0x target (0.76x measured then; 0.54x vs equal-flags C in the
+  2026-12-14 run - noisy, and the 50x vs C `-O2` there is gcc failing to
+  vectorize the reference) - `docs/goal/PLAN.md`, issue #30.
 - No closures, exceptions, unions, dynamic tensors, or a module system with
   qualified names (imports share one namespace). No first-class view/slice
   type. Use-after-free is only tracked linearly inside a block.
