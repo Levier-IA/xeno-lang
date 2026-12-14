@@ -4,6 +4,7 @@
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25120894.svg)](https://doi.org/10.5281/zenodo.25120894)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
+[![PyPI](https://img.shields.io/pypi/v/xl-lang.svg)](https://pypi.org/project/xl-lang/)
 [![C11](https://img.shields.io/badge/output-C11-lightgrey.svg)](#)
 [![kernels](https://img.shields.io/badge/benchmark-73%20kernels-brightgreen.svg)](bench/kernels.xl)
 [![parity](https://img.shields.io/badge/parity-73%2F73-brightgreen.svg)](docs/RESULTS_50.md)
@@ -22,12 +23,14 @@ This is **v1.1**: a real compiler, a real runtime, a reproducible 73-kernel benc
 ## Quick start
 
 ```
-pip install -e .                        # Python 3.10+, a C compiler on PATH
-xlc --version                           # xlc 1.1.0
+pip install xl-lang                     # or `pip install -e .` from a checkout
+xlc --version                           # xlc 1.2.0
 xlc tests/smoke.xl -o smoke.c --manifest smoke.json
 gcc -O3 -mavx2 -mfma -std=c11 -I runtime smoke.c -lm -o smoke
 python examples/build.py hello          # compile, link and run examples/hello.xl
 ```
+
+Python 3.10+, a C compiler on `PATH`.
 
 ## Dashboard
 
