@@ -11,7 +11,7 @@ and its default synthetic weights do not produce meaningful natural language.
 - Width: 32, 2 attention heads, 2 decoder blocks
 - Learned token and position embeddings
 - Pre-norm RMSNorm, causal attention, SwiGLU MLP, residual connections
-- Full-sequence prefill and incremental decode with caller-owned K/V caches
+- Full-sequence prefill that populates caller-owned K/V caches, followed by incremental decode
 
 ## Run
 
