@@ -1,6 +1,24 @@
-# Commercial License — xeno-lang
+# Commercial services — xeno-lang
 
-Dual-licensed: Open Source (AGPLv3) or Commercial License for proprietary/enterprise production.
-- Express BF16/AVX2 Audit: 99 EUR
-- Indie/Startup: $499/yr | Enterprise: $2,490/yr
-Portal: https://ko-fi.com/bahira | Contact: romain@xaartaz.com
+## Open-source license
+
+The source code in this repository is licensed under the MIT License.
+See [LICENSE](LICENSE). This file does not replace, restrict, or add
+conditions to that license.
+
+## Commercial services
+
+Commercial support and bespoke engineering are available by separate written
+agreement. Possible engagements include:
+
+- Compiler backend and custom kernel development.
+- SIMD, inference, and retrieval performance audits.
+- Integration, deployment, and technical support.
+
+No paid plan or commercial agreement is required to use, modify, or distribute
+the MIT-licensed code, subject to the terms of the MIT License.
+
+For inquiries or sponsorship:
+
+- Ko-fi: https://ko-fi.com/bahira
+- Email: romain@xaartaz.com
