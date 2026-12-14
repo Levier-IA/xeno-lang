@@ -1,0 +1,69 @@
+// xpv4_demo.xl - branch-and-bound top-k retrieval from XL code.
+// Build and run:  python examples/build.py xpv4_demo
+//
+// A 1024 x 64 database, one query, and the XPv4 top-k: it scores the rows
+// page by page, using per-page upper bounds to skip pages that cannot beat
+// the current k-th score. The result is compared with a brute-force scan.
+import xpv4
+
+@export
+fn run() -> void {
+  let db: f32[ROWS][D]
+  let query: f32[D]
+  let idx: i32[K]
+  let score: f32[K]
+  let visited: i32[1]
+
+  // background noise everywhere, a strong cluster in one page (192..255):
+  // the other pages cannot match the query, so their bounds prune them
+  let s: u32 = 12345
+  for r in 0..ROWS {
+    for d in 0..D {
+      s = lcg_next(s)
+      db[r, d] = f32(s % 2001) * 0.0001 - 0.1
+      if r >= 192 && r < 256 { db[r, d] += 0.5 }
+    }
+  }
+  for d in 0..D { query[d] = 1.0 }
+  visited[0] = 0
+
+  xpv4_topk_bb(idx, score, visited, db, query)
+
+  // brute force: every row score, then the k-th largest
+  let dots: f32[ROWS]
+  for r in 0..ROWS {
+    let dot: f32 = 0.0
+    for d in 0..D { dot += db[r, d] * query[d] }
+    dots[r] = dot
+  }
+  let kth: f32 = 0.0
+  for r in 0..ROWS {
+    let n: usize = 0
+    for r2 in 0..ROWS { if dots[r2] > dots[r] { n += 1 } }
+    if n == K - 1 { kth = dots[r] }
+  }
+
+  print("top-")
+  print(K)
+  print(" of ")
+  print(ROWS)
+  print(" rows, D = ")
+  print(D)
+  newline()
+  for k in 0..K {
+    print("  #")
+    print(k)
+    print("  row ")
+    print(idx[k])
+    print("  score ")
+    print(score[k])
+    newline()
+  }
+  print("pages scanned: ")
+  print(visited[0])
+  print(" / ")
+  print(PAGES)
+  print("   k-th score (brute force): ")
+  print(kth)
+  newline()
+}

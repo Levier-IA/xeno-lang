@@ -2195,6 +2195,10 @@ class Codegen:
                     # C truncates toward zero, and both intrinsics do too
                     return ("i32", f"_mm256_cvttps_epi32({c})" if isa == "avx2"
                             else f"vcvtq_s32_f32({c})")
+            if t.base == "i8" and kind == "f32":
+                # the i8 store packs from i32 (vstore); cvttps truncates like C
+                return ("i32", f"_mm256_cvttps_epi32({c})" if isa == "avx2"
+                        else f"vcvtq_s32_f32({c})")
             if t.base == "i8" and kind == "i32":
                 return ("i8", c)
             return None

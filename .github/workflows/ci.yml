@@ -84,3 +84,21 @@ jobs:
             bench/build/ci_results.md
           if-no-files-found: warn
           retention-days: 14
+
+  # The SIMD backend emits AVX2 and NEON side by side; the NEON branch only
+  # compiles on an ARM host, where gcc defines __ARM_NEON (issue #41).
+  arm64-neon:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile every kernel's NEON branch on aarch64
+        run: |
+          set -o pipefail
+          python xlc.py bench/kernels.xl -o /tmp/kernels.c
+          gcc -std=c11 -O2 -I runtime -c /tmp/kernels.c -o /tmp/kernels.o
+          python xlc.py tests/smoke.xl -o /tmp/smoke.c
+          gcc -std=c11 -O2 -I runtime -c /tmp/smoke.c -o /tmp/smoke.o
+          echo "NEON branches compiled on $(uname -m)"

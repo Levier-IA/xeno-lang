@@ -1,0 +1,38 @@
+// spear_demo.xl - the SuperSpear-derived primitives from XL code.
+// Build and run:  python examples/build.py spear_demo
+//
+// Shape-generic kernels: the same body serves every length, xlc
+// monomorphizes one C function per shape it is called with.
+import spear
+
+@export
+fn run() -> void {
+  let x: f32[8]
+  let p: f32[8]
+  for i in 0..8 { x[i] = f32(i) * 0.5 - 2.0 }
+
+  spear_softmax(x, p)
+  let s: f32 = 0.0
+  for i in 0..8 { s += p[i] }
+
+  print("x       =")
+  for i in 0..8 { print(" "); print(x[i]) }
+  newline()
+  print("softmax =")
+  for i in 0..8 { print(" "); print(p[i]) }
+  newline()
+  print("sum(softmax) = ")
+  print(s)
+  newline()
+
+  print("logsumexp(x) = ")
+  print(spear_logsumexp(x))
+  newline()
+
+  // the Pareto surrogate of exp: exact exp below 0, rational tail above
+  let q: f32[8]
+  spear_pareto_exp(x, q)
+  print("pareto_exp(x) =")
+  for i in 0..8 { print(" "); print(q[i]) }
+  newline()
+}
