@@ -4,6 +4,21 @@ All notable changes to XL (Xeno-AI Language) are recorded here.
 Format: [Keep a Changelog](https://keepachangelog.com/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] - 2026-12-14
+
+### Added
+- GPU codegen (`xlc_gpu.py`) now emits real parallel kernels instead of
+  one-thread kernels: grid-stride loops, block/workgroup tree reductions with
+  the result broadcast, a conservative independence proof and an explicit
+  single-thread fallback with the reason, per-kernel WGSL binding names, and
+  CUDA device math. The generated CUDA is compiled as host C++ against a shim
+  in `tests/test_gpu_and_simd.py`; it is not executed (no GPU here).
+- `docs/showcase/`: three popular kernels where XL beats C (attention, GEMM,
+  softmax) with charts generated from `docs/RESULTS_50.md`
+  (`bench/showcase_charts.py`).
+- `docs/v1.0/GPU.md`, `docs/v1.0/ROBUSTNESS.md`, `docs/v1.0/TEST_AUDIT.md`,
+  `docs/v1.0/CI_AUDIT.md`.
+
 ## [1.0.0] - 2026-12-14
 
 First production release. Every feature below exists in the repository and is
