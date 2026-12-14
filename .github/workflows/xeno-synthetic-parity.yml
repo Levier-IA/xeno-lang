@@ -9,6 +9,19 @@ on:
       - ".github/workflows/xeno-synthetic-parity.yml"
   pull_request:
   workflow_dispatch:
+    inputs:
+      job_id:
+        description: 'ID de ligne dans Google Sheets'
+        required: false
+        default: 'manual'
+      task:
+        description: 'Tâche à exécuter'
+        required: false
+        default: 'synthetic_parity_matrix'
+      args:
+        description: 'Arguments optionnels'
+        required: false
+        default: ''
 
 concurrency:
   group: xeno-synthetic-parity-${{ github.ref }}
@@ -35,4 +48,54 @@ jobs:
           mkdir -p build
           ${{ matrix.compiler }} ${{ matrix.profile.cflags }} tests/test_xeno_synthetic_parity.c -lm -o build/test_xeno_${{ matrix.compiler }}_${{ matrix.profile.name }}
       - name: Run synthetic parity test (${{ matrix.compiler }} / ${{ matrix.profile.name }})
-        run: ./build/test_xeno_${{ matrix.compiler }}_${{ matrix.profile.name }}
+        run: ./build/test_xeno_${{ matrix.compiler }}_${{ matrix.profile.name }} | tee output_${{ matrix.compiler }}_${{ matrix.profile.name }}.log
+      - name: Upload matrix log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: parity-log-${{ matrix.compiler }}-${{ matrix.profile.name }}
+          path: output_${{ matrix.compiler }}_${{ matrix.profile.name }}.log
+
+  notify-bridge:
+    needs: xeno-kernel-matrix
+    runs-on: ubuntu-latest
+    if: always() && github.event.inputs.job_id != '' && github.event.inputs.job_id != 'manual'
+    env:
+      BRIDGE_URL: ${{ secrets.GEMINI_BRIDGE_URL }}
+      BRIDGE_SECRET: ${{ secrets.GEMINI_BRIDGE_SECRET }}
+      JOB_ID: ${{ github.event.inputs.job_id }}
+      JOB_STATUS: ${{ needs.xeno-kernel-matrix.result }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Download matrix logs
+        uses: actions/download-artifact@v4
+        with:
+          pattern: parity-log-*
+          merge-multiple: true
+      - name: Send result back to Google Sheets & Drive
+        run: |
+          set -e
+          STATUS=$([ "$JOB_STATUS" = "success" ] && echo "DONE" || echo "ERROR")
+          cat parity-log-* > output.log 2>/dev/null || echo "No output" > output.log
+          LOG_TAIL=$(tail -c 4000 output.log)
+          FILE_B64=$(base64 -w 0 output.log)
+          python3 - << 'PY'
+          import json, os, urllib.request
+          payload = {
+              "secret": os.environ["BRIDGE_SECRET"],
+              "job_id": os.environ["JOB_ID"],
+              "status": os.environ["STATUS"],
+              "run_url": os.environ["RUN_URL"],
+              "result_log": os.environ["LOG_TAIL"],
+              "file_b64": os.environ["FILE_B64"],
+              "file_name": f"{os.environ['JOB_ID']}_output.log"
+          }
+          req = urllib.request.Request(
+              os.environ["BRIDGE_URL"],
+              data=json.dumps(payload).encode("utf-8"),
+              headers={"Content-Type": "application/json"),
+              method="POST"
+          )
+          with urllib.request.urlopen(req, timeout=30) as resp:
+              print(resp.read().decode("utf-8"))
+          PY
