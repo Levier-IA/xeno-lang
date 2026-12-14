@@ -414,6 +414,30 @@ length that is not a multiple of the lane count stays exact. Notes:
 - A loop whose body mixes a store with a running reduction, or has several
   statements that depend on each other across iterations, is left scalar.
 
+### GPU codegen (`xlc_gpu.py`, targets `wgsl` and `cuda`)
+
+`python xlc_gpu.py module.xl --target wgsl|cuda -o module.wgsl|module.cu`
+emits the `@export` kernels of a module as GPU kernels. An `@export` kernel is
+mapped in parallel only when every top-level `for` loop can be proven
+independent and nothing outside those loops writes memory:
+
+- elementwise loop (writes indexed by the loop variable, no cross-iteration
+  read of what it writes): emitted as a grid-stride loop
+  (`i += blockDim.x * gridDim.x` in CUDA, `i += 64u * num_workgroups.x` in
+  WGSL at `@workgroup_size(64)`);
+- reduction (`s = s + e`, `m = m * e`, `if v > m { m = v }`, ... with a single
+  accumulator declared outside the loop): per-thread partials plus a
+  shared-memory / workgroup tree reduction, then the result is broadcast to
+  every thread.
+
+Otherwise the kernel keeps a single-thread form (`if (_gid.x > 0u) { return; }`
+/ `if (blockIdx.x != 0 || threadIdx.x != 0) return;`) preceded by a comment
+naming the reason, so a kernel is never silently raced. Reduction kernels must
+be launched with exactly one block / one workgroup (stated in the generated
+comment): there is no cross-block reduction. Non-`@export` functions are
+emitted as device helpers and stay serial. The CUDA output is compiled as C++
+against a shim in `tests/test_gpu_and_simd.py`; no GPU executes it in CI.
+
 Errors in a single-file compile are `xlc: error: line:col: message`. When a
 module graph is involved the file is named too: `xlc: error: file.xl:line:col:
 message`, followed by the source line and a caret pointing at the failing

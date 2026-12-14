@@ -5,16 +5,30 @@ Provides:
   - WGSLCodegen: emits WebGPU compute shaders (@compute @workgroup_size(64))
     with @group(0) @binding(k) storage/uniform buffers for @export kernels.
   - CUDACodegen: emits extern "C" __global__ CUDA kernels for @export kernels.
-  - compile_gpu_file / compile_gpu_source: standalone entrypoints and CLI
+  - compile_gpu_source: standalone entrypoint and CLI
     (`python xlc_gpu.py module.xl --target wgsl -o module.wgsl`).
+
+Parallel mapping (both targets): an @export kernel is emitted as a parallel
+kernel only when every top-level `for` loop can be proven independent and no
+statement outside those loops writes memory. Each such loop is then either
+  - elementwise: no write depends on another iteration -> grid-stride loop
+    over the whole launch, or
+  - reduction: the loop only updates one accumulator declared outside it
+    (`s = s + e`, `m = m * e`, `if v > m { m = v }`, ...) -> per-thread
+    partials plus a block/workgroup tree reduction, result broadcast to all
+    threads.
+Otherwise the kernel keeps the old single-thread form (`if (_gid.x > 0u)
+return;` / `if (blockIdx.x != 0 || threadIdx.x != 0) return;`) with a comment
+naming the reason, so nothing races and nothing silently changes meaning.
+Device helper functions (non-@export) are always serial: they run inside a
+thread.
 """
 from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
-from typing import Any
+from typing import Any, Optional
 
 import xlc
 
@@ -25,8 +39,251 @@ WGSL_TYPE = {
     "usize": "u32", "bool": "bool", "void": "void",
 }
 
+WGSL_WG = 64  # @workgroup_size
 
-class WGSLCodegen(xlc.Codegen):
+
+# --------------------------------------------------------------------------
+# Shared parallel-loop analysis
+# --------------------------------------------------------------------------
+
+class ParInfo:
+    """Classification of one top-level loop."""
+
+    def __init__(self, kind: str, loop: "xlc.For",
+                 acc: Optional[str] = None, op: Optional[str] = None,
+                 acc_type: Optional["xlc.Type"] = None) -> None:
+        self.kind = kind          # "elementwise" | "reduction"
+        self.loop = loop
+        self.acc = acc            # reduction accumulator name
+        self.op = op              # "+", "*", "max", "min"
+        self.acc_type = acc_type
+
+
+def _is_node(v: Any) -> bool:
+    return hasattr(v, "__dataclass_fields__")
+
+
+def _stmts(b) -> list:
+    return b.stmts if hasattr(b, "stmts") else b
+
+
+def _children(n: xlc.Node) -> list[xlc.Node]:
+    out = []
+    for v in getattr(n, "__dict__", {}).values():
+        if _is_node(v):
+            out.append(v)
+        elif isinstance(v, list):
+            out.extend(x for x in v if _is_node(x))
+    return out
+
+
+def _names_in(e: Optional[xlc.Node]) -> set[str]:
+    if e is None:
+        return set()
+    out = set()
+    stack = [e]
+    while stack:
+        n = stack.pop()
+        if isinstance(n, xlc.Ident):
+            out.add(n.name)
+        stack.extend(_children(n))
+    return out
+
+
+def _expr_key(e: Optional[xlc.Node]) -> str:
+    return repr(e)
+
+
+def _reads_of(node: xlc.Node, name: str) -> list[tuple[Optional[xlc.Node], str]]:
+    """(index expression or None, key) for every read of array `name`."""
+    out = []
+    stack: list[Any] = [node]
+    while stack:
+        n = stack.pop()
+        if isinstance(n, xlc.Index) and isinstance(n.base, xlc.Ident) and n.base.name == name:
+            ix = n.indices[0] if len(n.indices) == 1 else None
+            out.append((ix, _expr_key(ix)))
+        if isinstance(n, xlc.Ident) and n.name == name:
+            out.append((None, ""))
+        stack.extend(_children(n))
+    return out
+
+
+def _red_expr(op: str, is_float: bool, dialect: str) -> str:
+    if op == "+":
+        return "(_a) + (_b)"
+    if op == "*":
+        return "(_a) * (_b)"
+    if dialect == "wgsl":
+        return f"max(_a, _b)" if op == "max" else f"min(_a, _b)"
+    if is_float:
+        return "fmaxf(_a, _b)" if op == "max" else "fminf(_a, _b)"
+    return "(_a > _b ? _a : _b)" if op == "max" else "(_a < _b ? _a : _b)"
+
+
+class ParMapper:
+    """Mixin: classify the top-level loops of an @export kernel body."""
+
+    prog: "xlc.Program"
+
+    def _user_fn(self, name: str) -> Optional["xlc.Fn"]:
+        for d in self.prog.decls:
+            if isinstance(d, xlc.Fn) and d.name == name and not d.extern:
+                return d
+        return None
+
+    def _fn_writes_params(self, fn: "xlc.Fn", seen: Optional[set[str]] = None) -> bool:
+        seen = seen or set()
+        if fn.name in seen:
+            return True  # recursive: assume the worst
+        seen.add(fn.name)
+        params = {p.name for p in fn.params}
+        hit = [False]
+
+        def visit(s):
+            if isinstance(s, xlc.Assign):
+                t = s.target
+                if isinstance(t, xlc.Ident) and t.name in params:
+                    hit[0] = True
+                if isinstance(t, xlc.Index) and isinstance(t.base, xlc.Ident) and t.base.name in params:
+                    hit[0] = True
+            elif isinstance(s, xlc.Call):
+                callee = self._user_fn(s.name)
+                if callee is not None and self._fn_writes_params(callee, seen):
+                    hit[0] = True
+            elif isinstance(s, (xlc.For, xlc.While)):
+                for x in s.body:
+                    visit(x)
+            elif isinstance(s, xlc.If):
+                for x in s.then:
+                    visit(x)
+                if isinstance(s.otherwise, xlc.If):
+                    visit(s.otherwise)
+                elif s.otherwise:
+                    for x in s.otherwise:
+                        visit(x)
+        for st in _stmts(fn.body):
+            visit(st)
+        return hit[0]
+
+    def _call_is_pure(self, name: str) -> bool:
+        fn = self._user_fn(name)
+        return True if fn is None else not self._fn_writes_params(fn)
+
+    def classify_loop(self, loop: "xlc.For", types: dict[str, "xlc.Type"]) -> Optional[ParInfo]:
+        """Return a ParInfo if the loop is provably parallel, else None."""
+        lv = loop.var
+        local: set[str] = set()
+        acc_updates: dict[str, list[tuple[xlc.Assign, Optional[xlc.If]]]] = {}
+        writes: dict[str, list[str]] = {}          # array -> index keys
+        bad = [False]
+
+        def visit(s, guard=None):
+            if isinstance(s, xlc.Let):
+                local.add(s.name)
+            elif isinstance(s, xlc.Assign):
+                t = s.target
+                if isinstance(t, xlc.Ident):
+                    if t.name in local:
+                        return
+                    acc_updates.setdefault(t.name, []).append((s, guard))
+                elif isinstance(t, xlc.Index) and isinstance(t.base, xlc.Ident):
+                    ix = t.indices[0] if len(t.indices) == 1 else None
+                    if lv not in _names_in(ix):
+                        bad[0] = True
+                        return
+                    writes.setdefault(t.base.name, []).append(_expr_key(ix))
+                else:
+                    bad[0] = True
+            elif isinstance(s, xlc.Return):
+                bad[0] = True
+            elif isinstance(s, xlc.Call):
+                if not self._call_is_pure(s.name):
+                    bad[0] = True
+
+        def visit_block(stmts, guard=None):
+            for s in _stmts(stmts):
+                visit(s, guard)
+                if isinstance(s, (xlc.For, xlc.While)):
+                    visit_block(s.body)
+                elif isinstance(s, xlc.If):
+                    then = _stmts(s.then)
+                    g = s if (len(then) == 1 and isinstance(then[0], xlc.Assign)) else None
+                    visit_block(then, g)
+                    if isinstance(s.otherwise, xlc.If):
+                        visit_block([s.otherwise])
+                    elif s.otherwise:
+                        visit_block(s.otherwise)
+
+        visit_block(loop.body)
+        if bad[0]:
+            return None
+
+        # read-after-write across iterations is only allowed at the same index
+        for name, wkeys in writes.items():
+            for ix, key in _reads_of(loop.body, name):
+                if ix is not None and key not in wkeys:
+                    return None
+
+        if not acc_updates and writes:
+            return ParInfo("elementwise", loop)
+        if len(acc_updates) == 1 and not writes:
+            acc, updates = next(iter(acc_updates.items()))
+            op = self._reduction_op(acc, updates)
+            if op is not None:
+                return ParInfo("reduction", loop, acc, op, types.get(acc))
+        return None
+
+    def _reduction_op(self, acc: str, updates: list[tuple[xlc.Assign, Optional[xlc.If]]]) -> Optional[str]:
+        op: Optional[str] = None
+        for a, guard in updates:
+            if a.op in ("+=", "*="):
+                cur = {"+=": "+", "*=": "*"}[a.op]
+            elif a.op == "=":
+                e = a.expr
+                if isinstance(e, xlc.Bin) and e.op in ("+", "*") and (
+                        (isinstance(e.left, xlc.Ident) and e.left.name == acc)
+                        or (isinstance(e.right, xlc.Ident) and e.right.name == acc)):
+                    cur = e.op
+                elif guard is not None and isinstance(guard.cond, xlc.Bin) and guard.cond.op in (">", "<"):
+                    c = guard.cond
+                    if isinstance(c.right, xlc.Ident) and c.right.name == acc:
+                        cur = "max" if c.op == ">" else "min"
+                    elif isinstance(c.left, xlc.Ident) and c.left.name == acc:
+                        cur = "max" if c.op == "<" else "min"
+                    else:
+                        return None
+                else:
+                    return None
+            else:
+                return None  # '-', '/', '=', ... are not associative
+            if op is None:
+                op = cur
+            elif op != cur:
+                return None
+        return op
+
+    def _kernel_plan(self, body, env: dict[str, "xlc.Type"]) -> tuple[bool, str]:
+        """(parallelizable, reason) for a whole @export kernel body."""
+        for s in _stmts(body):
+            if isinstance(s, xlc.For):
+                if self.classify_loop(s, env) is None:
+                    return False, f"loop at line {getattr(s, 'line', '?')} cannot be proven parallel"
+            elif isinstance(s, xlc.Let):
+                continue
+            elif isinstance(s, xlc.ExprStmt):
+                if isinstance(s.expr, xlc.Call) and not self._call_is_pure(s.expr.name):
+                    return False, "impure call outside a loop"
+            else:
+                return False, f"top-level {type(s).__name__} is not parallel-safe"
+        return True, ""
+
+
+# --------------------------------------------------------------------------
+# WGSL
+# --------------------------------------------------------------------------
+
+class WGSLCodegen(ParMapper, xlc.Codegen):
     """Emit WebGPU Shading Language (WGSL) compute shaders for @export kernels."""
 
     def wtype(self, t: xlc.Type) -> str:
@@ -35,13 +292,16 @@ class WGSLCodegen(xlc.Codegen):
         return WGSL_TYPE[t.base]
 
     def generate(self) -> str:
-        out = [
+        self._wg_globals: list[str] = []
+        self._red = 0
+        header = [
             "// generated by xlc_gpu --target wgsl - do not edit",
             "fn xl_silu(x: f32) -> f32 { return x / (1.0 + exp(-clamp(x, -87.0, 88.0))); }",
             "fn xl_gelu(x: f32) -> f32 { let u = 0.7978845608 * (x + 0.044715 * x * x * x); return 0.5 * x * (1.0 + tanh(clamp(u, -15.0, 15.0))); }",
             "fn xl_mish(x: f32) -> f32 { let sp = select(log(1.0 + exp(x)), x, x > 30.0); return x * tanh(sp); }",
             "",
         ]
+        fns: list[str] = []
         exported = [
             d for d in self.prog.decls
             if isinstance(d, xlc.Fn) and not d.extern and not d.generics and "export" in d.attrs
@@ -52,29 +312,48 @@ class WGSLCodegen(xlc.Codegen):
             params, ret = self.ck.fns[fn.name]
             if ret.base != "void":
                 raise xlc.XLError(f"wgsl target: @export fn {fn.name} must return void")
+            # one global namespace per WGSL module: suffix the bindings per kernel
+            k = getattr(self, "_kernel_no", 0)
+            self._kernel_no = k + 1
+            self._base_ren = {pname: f"{pname}_{k}" for pname, _ in params}
+            self._ren = self._base_ren
+            binds = []
             for idx, (pname, pt) in enumerate(params):
+                gname = self._base_ren[pname]
                 if pt.is_array:
-                    out.append(
-                        f"@group(0) @binding({idx}) var<storage, read_write> {pname}: array<{self.wtype(pt)}, {pt.flat}>;"
+                    binds.append(
+                        f"@group(0) @binding({idx}) var<storage, read_write> {gname}: array<{self.wtype(pt)}, {pt.flat}>;"
                     )
                 else:
-                    out.append(f"@group(0) @binding({idx}) var<uniform> {pname}: {self.wtype(pt)};")
-            out.append("")
-            self.lines = []
+                    binds.append(f"@group(0) @binding({idx}) var<uniform> {gname}: {self.wtype(pt)};")
+            self.lines = binds + [""]
             self.ind = 0
-            self.emit("@compute @workgroup_size(64)")
-            self.emit(f"fn xl_{fn.name}(@builtin(global_invocation_id) _gid: vec3<u32>) {{")
-            self.ind += 1
-            self.emit("if (_gid.x > 0u) { return; }")
             env = {n: t for n, t in params}
+            par, reason = self._kernel_plan(fn.body, env)
+            self.emit("@compute @workgroup_size(%d)" % WGSL_WG)
+            self.emit("fn xl_%s(@builtin(global_invocation_id) _gid: vec3<u32>, "
+                      "@builtin(local_invocation_id) _lid: vec3<u32>, "
+                      "@builtin(num_workgroups) _nwg: vec3<u32>) {" % fn.name)
+            self.ind += 1
+            if not par:
+                self.emit(f"// single-thread fallback: {reason}")
+                self.emit("if (_gid.x > 0u) { return; }")
+            self._parallel = par
             self.gen_block(fn.body, env, top=True)
             self.ind -= 1
             self.emit("}")
-            out.extend(self.lines)
-            out.append("")
-        return "\n".join(out) + "\n"
+            fns.extend(self.lines)
+            fns.append("")
+        return "\n".join(header + self._wg_globals + fns) + "\n"
+
+    # -- statement emission with parallel mapping --------------------------
 
     def gen_stmt(self, s: xlc.Node, env: dict[str, xlc.Type]) -> None:
+        if isinstance(s, xlc.For) and getattr(self, "_top_level", False) and getattr(self, "_parallel", False):
+            info = self.classify_loop(s, env)
+            if info is not None:
+                self._emit_parallel_for(info, env)
+                return
         if isinstance(s, xlc.Let):
             t = self.ck.resolve(s.type_ref) if s.type_ref is not None else s.expr.ty  # type: ignore[union-attr]
             env[s.name] = t
@@ -151,6 +430,68 @@ class WGSLCodegen(xlc.Codegen):
             return
         raise xlc.XLError(f"wgsl target: unhandled {type(s).__name__}")
 
+    def gen_block(self, b, env, top=False):
+        prev = getattr(self, "_top_level", False)
+        self._top_level = top
+        try:
+            return super().gen_block(b, env)
+        finally:
+            self._top_level = prev
+
+    def _emit_parallel_for(self, info: ParInfo, env: dict[str, xlc.Type]) -> None:
+        loop = info.loop
+        n = self.fresh("_n")
+        self.emit(f"let {n}: u32 = u32({self.expr(loop.end)});")
+        stride = f"{WGSL_WG}u * _nwg.x"
+        start = self.expr(loop.start)
+        if info.kind == "elementwise":
+            self.emit(f"for (var {loop.var}: u32 = u32({start}) + _gid.x; {loop.var} < {n}; "
+                      f"{loop.var} = {loop.var} + {stride}) {{")
+            self.ind += 1
+            inner = dict(env)
+            inner[loop.var] = xlc.Type("usize")
+            self.gen_block(loop.body, inner)
+            self.ind -= 1
+            self.emit("}")
+            return
+        # reduction: per-thread partial, workgroup tree, broadcast
+        k = self._red
+        self._red += 1
+        acc = info.acc
+        at = info.acc_type or xlc.Type("f32")
+        ct = self.wtype(at)
+        self.emit("// reduction spans the workgroup: dispatch exactly one workgroup")
+        self._wg_globals.insert(0, f"var<workgroup> _xl_red{k}: array<{ct}, {WGSL_WG}>;")
+        self.emit(f"var _acc{k}: {ct} = {acc};")
+        self.emit(f"for (var {loop.var}: u32 = u32({start}) + _gid.x; {loop.var} < {n}; "
+                  f"{loop.var} = {loop.var} + {stride}) {{")
+        self.ind += 1
+        inner = dict(env)
+        inner[loop.var] = xlc.Type("usize")
+        self._ren = dict(self._base_ren, **{acc: f"_acc{k}"})
+        self.gen_block(loop.body, inner)
+        self._ren = self._base_ren
+        self.ind -= 1
+        self.emit("}")
+        self.emit(f"_xl_red{k}[_lid.x] = _acc{k};")
+        self.emit("workgroupBarrier();")
+        self.emit(f"for (var _s: u32 = {WGSL_WG}u >> 1u; _s > 0u; _s = _s >> 1u) {{")
+        self.ind += 1
+        self.emit("if (_lid.x < _s) {")
+        self.ind += 1
+        expr = _red_expr(info.op, xlc.is_float(at), "wgsl")
+        self.emit(f"_xl_red{k}[_lid.x] = {expr};"
+                  .replace("_a", f"_xl_red{k}[_lid.x]").replace("_b", f"_xl_red{k}[_lid.x + _s]"))
+        self.ind -= 1
+        self.emit("}")
+        self.emit("workgroupBarrier();")
+        self.ind -= 1
+        self.emit("}")
+        self.emit(f"{acc} = _xl_red{k}[0];")
+        self.emit("workgroupBarrier();")
+
+    # -- expression emission ----------------------------------------------
+
     def expr(self, e: xlc.Node) -> str:
         if isinstance(e, xlc.Num):
             if xlc.num_is_float(e.raw):
@@ -163,6 +504,9 @@ class WGSLCodegen(xlc.Codegen):
         if isinstance(e, xlc.BoolLit):
             return "true" if e.value else "false"
         if isinstance(e, xlc.Ident):
+            name = getattr(self, "_ren", {}).get(e.name, e.name)
+            if name != e.name:
+                return name
             if e.name in self.ck.genv:
                 return f"{self.ck.genv[e.name]}u"
             if e.name in self.ck.consts:
@@ -185,6 +529,7 @@ class WGSLCodegen(xlc.Codegen):
             return f"select({self.expr(e.b)}, {self.expr(e.a)}, {self.expr(e.cond)})"
         if isinstance(e, xlc.Index):
             ptr, off, _ = self.index_parts(e)
+            ptr = getattr(self, "_ren", {}).get(ptr, ptr)
             return f"{ptr}[{off}]"
         if isinstance(e, xlc.Call):
             args = [self.expr(a) for a in e.args]
@@ -213,7 +558,11 @@ class WGSLCodegen(xlc.Codegen):
         raise xlc.XLError(f"wgsl target: unhandled expr {type(e).__name__}")
 
 
-class CUDACodegen(xlc.Codegen):
+# --------------------------------------------------------------------------
+# CUDA
+# --------------------------------------------------------------------------
+
+class CUDACodegen(ParMapper, xlc.Codegen):
     """Emit CUDA __global__ kernels for @export functions."""
 
     def param_decl(self, name: str, t: xlc.Type, restrict: bool = True) -> str:
@@ -223,6 +572,7 @@ class CUDACodegen(xlc.Codegen):
         return f"{self.ctype(t)} {name}"
 
     def generate(self) -> str:
+        self._red = 0
         fns: list[str] = []
         for d in self.prog.decls:
             if isinstance(d, xlc.Fn) and not d.extern and not d.generics:
@@ -231,15 +581,21 @@ class CUDACodegen(xlc.Codegen):
                     raise xlc.XLError(f"cuda target: @export fn {d.name} must return void")
                 self.lines = []
                 self.ind = 0
+                self._ren = {}
                 sig = ", ".join(self.param_decl(n, t) for n, t in params) or "void"
-                if "export" in d.attrs:
+                env = {n: t for n, t in params}
+                self._is_export = "export" in d.attrs
+                par, reason = (self._kernel_plan(d.body, env) if self._is_export else (False, "device helper"))
+                if self._is_export:
                     self.emit(f'extern "C" __global__ void xl_{d.name}({sig}) {{')
                     self.ind += 1
-                    self.emit("if (blockIdx.x != 0 || threadIdx.x != 0) return;")
+                    if not par:
+                        self.emit(f"// single-thread fallback: {reason}")
+                        self.emit("if (blockIdx.x != 0 || threadIdx.x != 0) return;")
                 else:
                     self.emit(f"__device__ __forceinline__ {self.ctype(ret)} xl_{d.name}({sig}) {{")
                     self.ind += 1
-                env = {n: t for n, t in params}
+                self._parallel = par
                 self.fn_attrs = d.attrs
                 self.gen_block(d.body, env, top=True)
                 self.ind -= 1
@@ -253,6 +609,19 @@ class CUDACodegen(xlc.Codegen):
             "#include <stddef.h>",
             "#include <math.h>",
             "",
+            "// device-side math the XL runtime provides on the host",
+            "#ifndef XL_GPU_FAST_MATH",
+            "#define XL_GPU_FAST_MATH",
+            "static __device__ __forceinline__ float xl_clamp(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }",
+            "static __device__ __forceinline__ int xl_clamp(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }",
+            "static __device__ __forceinline__ float xl_exp_fast(float x) { return expf(x); }",
+            "static __device__ __forceinline__ float xl_tanh_fast(float x) { return tanhf(x); }",
+            "static __device__ __forceinline__ float xl_sigmoid_fast(float x) { return 1.0f / (1.0f + expf(-x)); }",
+            "static __device__ __forceinline__ float xl_silu_fast(float x) { return x / (1.0f + expf(-x)); }",
+            "static __device__ __forceinline__ float xl_gelu_fast(float x) { return 0.5f * x * (1.0f + tanhf(0.7978845608f * (x + 0.044715f * x * x * x))); }",
+            "static __device__ __forceinline__ float xl_mish(float x) { float sp = log1pf(expf(x)); return x * tanhf(sp); }",
+            "#endif",
+            "",
         ]
         for d in self.prog.decls:
             if isinstance(d, xlc.StructDecl):
@@ -264,6 +633,89 @@ class CUDACodegen(xlc.Codegen):
     def gen_vec_for(self, s: xlc.For, env: dict[str, xlc.Type]) -> bool:
         return False
 
+    # -- statement emission with parallel mapping --------------------------
+
+    def gen_stmt(self, s: xlc.Node, env: dict[str, xlc.Type]) -> None:
+        if isinstance(s, xlc.For) and getattr(self, "_top_level", False) and getattr(self, "_parallel", False):
+            info = self.classify_loop(s, env)
+            if info is not None:
+                self._emit_parallel_for(info, env)
+                return
+        super().gen_stmt(s, env)
+        if isinstance(s, xlc.Let):
+            t = self.ck.resolve(s.type_ref) if s.type_ref is not None else s.expr.ty  # type: ignore[union-attr]
+            env[s.name] = t
+
+    def gen_block(self, b, env, top=False):
+        prev = getattr(self, "_top_level", False)
+        self._top_level = top
+        try:
+            return super().gen_block(b, env)
+        finally:
+            self._top_level = prev
+
+    def _emit_parallel_for(self, info: ParInfo, env: dict[str, xlc.Type]) -> None:
+        loop = info.loop
+        n = self.fresh("_n")
+        self.emit(f"const size_t {n} = (size_t)({self.expr(loop.end)});")
+        stride = "(size_t)(blockDim.x * gridDim.x)"
+        tid = "(size_t)(blockIdx.x * blockDim.x + threadIdx.x)"
+        start = self.expr(loop.start)
+        if info.kind == "elementwise":
+            self.emit(f"for (size_t {loop.var} = (size_t)({start}) + {tid}; {loop.var} < {n}; "
+                      f"{loop.var} += {stride}) {{")
+            self.ind += 1
+            inner = dict(env)
+            inner[loop.var] = xlc.Type("usize")
+            self.gen_block(loop.body, inner)
+            self.ind -= 1
+            self.emit("}")
+            return
+        # reduction across the block: launch with exactly one block
+        k = self._red
+        self._red += 1
+        acc = info.acc
+        at = info.acc_type or xlc.Type("f32")
+        ct = self.ctype(at)
+        self.emit(f"// reduction across the grid: launch with exactly one block (gridDim.x == 1)")
+        self.emit(f"__shared__ {ct} _red{k}[1024];")
+        self.emit(f"{ct} _acc{k} = {acc};")
+        self.emit(f"for (size_t {loop.var} = (size_t)({start}) + {tid}; {loop.var} < {n}; "
+                  f"{loop.var} += {stride}) {{")
+        self.ind += 1
+        inner = dict(env)
+        inner[loop.var] = xlc.Type("usize")
+        self._ren = {acc: f"_acc{k}"}
+        self.gen_block(loop.body, inner)
+        self._ren = {}
+        self.ind -= 1
+        self.emit("}")
+        self.emit(f"_red{k}[threadIdx.x] = _acc{k};")
+        self.emit("__syncthreads();")
+        self.emit("for (unsigned _s = blockDim.x >> 1; _s > 0; _s >>= 1) {")
+        self.ind += 1
+        self.emit("if (threadIdx.x < _s) {")
+        self.ind += 1
+        expr = _red_expr(info.op, xlc.is_float(at), "cuda")
+        self.emit(f"_red{k}[threadIdx.x] = {expr};"
+                  .replace("_a", f"_red{k}[threadIdx.x]").replace("_b", f"_red{k}[threadIdx.x + _s]"))
+        self.ind -= 1
+        self.emit("}")
+        self.emit("__syncthreads();")
+        self.ind -= 1
+        self.emit("}")
+        self.emit(f"{acc} = _red{k}[0];")
+        self.emit("__syncthreads();")
+
+    def expr(self, e: xlc.Node) -> str:
+        if isinstance(e, xlc.Ident):
+            name = getattr(self, "_ren", {}).get(e.name, e.name)
+            if name != e.name:
+                return name
+        return xlc.Codegen.expr(self, e)
+
+
+# --------------------------------------------------------------------------
 
 def compile_gpu_source(src: str, target: str = "wgsl") -> tuple[str, list[dict[str, Any]]]:
     prog = xlc.Parser(xlc.lex(src)).parse()

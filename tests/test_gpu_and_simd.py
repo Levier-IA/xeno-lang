@@ -4,6 +4,7 @@ and BM4 (WGSL & CUDA GPU codegen via xlc_gpu.py)."""
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -92,6 +93,31 @@ int main(void) {
         self.assertIn("fn xl_pack_and_scale", wgsl)
         self.assertIn("fn xl_vec_silu", wgsl)
         self.assertIn("@group(0) @binding(0)", wgsl)
+        # parallel mapping, not the old one-thread shader
+        self.assertNotIn("if (_gid.x > 0u)", wgsl)
+        self.assertIn("i = i + 64u * _nwg.x", wgsl)
+        # the reduction is a workgroup tree with barriers
+        self.assertIn("var<workgroup> _xl_red0: array<f32, 64>;", wgsl)
+        self.assertIn("workgroupBarrier();", wgsl)
+        self.assertIn("max(_xl_red0[_lid.x], _xl_red0[_lid.x + _s])", wgsl)
+        # one global namespace: the two kernels' bindings do not collide
+        self.assertIn("var<storage, read_write> x_0:", wgsl)
+        self.assertIn("var<storage, read_write> x_1:", wgsl)
+        self.assertIn("y_1[i] = xl_silu(x_1[i]);", wgsl)
+
+    def test_wgsl_serial_fallback(self) -> None:
+        src = """
+@export
+fn counter(n: usize[1], x: f32[64]) {
+  for i in 0..64 {
+    x[i] = x[i] * 2.0
+    n[0] = n[0] + 1
+  }
+}
+"""
+        wgsl, _ = xlc_gpu.compile_gpu_source(src, target="wgsl")
+        self.assertIn("// single-thread fallback:", wgsl)
+        self.assertIn("if (_gid.x > 0u) { return; }", wgsl)
 
     def test_cuda_target(self) -> None:
         cu, manifest = xlc_gpu.compile_gpu_source(SRC, target="cuda")
@@ -99,6 +125,40 @@ int main(void) {
         self.assertIn("#include <cuda_runtime.h>", cu)
         self.assertIn('extern "C" __global__ void xl_pack_and_scale', cu)
         self.assertIn('extern "C" __global__ void xl_vec_silu', cu)
+        # parallel mapping, not the old one-thread kernel
+        self.assertNotIn("if (blockIdx.x != 0 || threadIdx.x != 0) return;", cu)
+        self.assertIn("blockIdx.x * blockDim.x + threadIdx.x", cu)
+        self.assertIn("__shared__ float _red0[1024];", cu)
+        self.assertIn("__syncthreads();", cu)
+        self.assertIn("fmaxf(_red0[threadIdx.x], _red0[threadIdx.x + _s])", cu)
+
+    def test_cuda_compiles_as_host_cpp(self) -> None:
+        """The generated CUDA is valid C++ once the CUDA builtins are shimmed."""
+        gxx = shutil.which("g++")
+        if gxx is None:
+            self.skipTest("no g++ on this machine")
+        cu, _ = xlc_gpu.compile_gpu_source(SRC, target="cuda")
+        shim = r"""
+#pragma once
+#include <cmath>
+#include <cstdint>
+struct _xl_dim3 { unsigned x, y, z; };
+static _xl_dim3 blockIdx{0, 0, 0}, threadIdx{0, 0, 0}, blockDim{1, 1, 1}, gridDim{1, 1, 1};
+#define __global__
+#define __device__
+#define __shared__ static
+#define __forceinline__ inline
+inline void __syncthreads() {}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "cuda_runtime.h"), "w") as f:
+                f.write(shim)
+            path = os.path.join(tmp, "out.cu")
+            with open(path, "w") as f:
+                f.write(cu)
+            r = subprocess.run([gxx, "-x", "c++", "-std=c++17", "-fsyntax-only",
+                                "-I", tmp, path], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
 
 
 if __name__ == "__main__":
