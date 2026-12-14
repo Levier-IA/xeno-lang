@@ -22,7 +22,7 @@ Run the suites (this is exactly what CI does, `.github/workflows/ci.yml`):
 
 ```
 python tests/test_xlc.py
-for f in tests/test_generics.py tests/test_simd_codegen.py tests/test_xeno.py tests/test_xpv4.py tests/test_xpv4py.py tests/test_tensor.py tests/test_autodiff.py tests/test_gpu_and_simd.py; do python "$f" || exit 1; done
+for f in tests/test_generics.py tests/test_simd_codegen.py tests/test_xeno.py tests/test_xenopy.py tests/test_xpv4.py tests/test_xpv4py.py tests/test_tensor.py tests/test_autodiff.py tests/test_gpu_and_simd.py; do python "$f" || exit 1; done
 python bench/verify_codex.py
 python bench/run_bench.py --trials 3 --rounds 1 --no-native --report bench/build/ci_results.md
 ```

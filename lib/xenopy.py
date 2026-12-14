@@ -2,8 +2,9 @@
 
 xeno_pack keeps, per block of 8 weights, the largest bf16 exponent and each
 weight as sign | 3-bit exponent delta | 4-bit mantissa: 9 bits per weight.
-It is a *lossy* codec: the error is bounded by one ulp of the block's largest
-weight (exact for zeros; inf/nan are not supported).
+It is a *lossy* codec: the error is at most 2^(e-4) where e is the frexp
+exponent of the block's largest weight (about 1/8 of the block max), and it is
+exact for zeros. inf/nan are rejected by encode().
 
     from lib import xenopy
     enc = xenopy.encode(weights)          # 9 bits/weight, any length
@@ -64,6 +65,8 @@ def _lib():
 def encode(x):
     """Encode a float32 array to bytes (9 bits/weight, padded with zeros)."""
     x = np.asarray(x, dtype=np.float32).ravel()
+    if not np.isfinite(x).all():
+        raise ValueError("xeno_pack does not support inf/nan weights")
     n = x.size
     chunks = max(1, -(-n // N))
     buf = np.zeros(chunks * N, np.float32)

@@ -12,6 +12,7 @@ i7-7660U. Full log: `%TEMP%\opencode\xl-v1\tests.log` (session machine).
 | Tensor | `python tests/test_tensor.py` | OK | - |
 | Autodiff | `python tests/test_autodiff.py` | OK | - |
 | XENO codec | `python tests/test_xeno.py` | OK | - |
+| XENO codec binding | `python tests/test_xenopy.py` | **9 tests OK** | 0.07 s |
 | XPv4 | `python tests/test_xpv4.py` | OK | - |
 | XPv4 binding | `python tests/test_xpv4py.py` | **3 tests OK** | 2.3 s |
 | Spear | `python tests/test_spear.py` | OK | - |

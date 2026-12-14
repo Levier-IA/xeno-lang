@@ -33,9 +33,12 @@ fn bf16_unpack(out: f32[N], q: u16[N]) -> void {
 }
 
 // Encode: per block the largest bf16 exponent, then each weight as
-// sign, min(exponent delta, 7) and the top 4 mantissa bits. A weight more
-// than 7 octaves under the block max shares delta 7: its absolute error
-// stays below one ulp of the block max.
+// sign, min(exponent delta, 7) and the top 4 mantissa bits. Decode rebuilds a
+// 5-bit significand (4 bits + a midpoint rounding bit), so with
+// e = frexp exponent of the block max the absolute error is at most
+// 2^(e-4) (about 1/8 of the block max): one step of the 4-bit grid, plus the
+// bf16 rounding of the max itself. A weight more than 7 octaves under the
+// block max shares delta 7 and stays inside the same bound.
 @export
 fn xeno_pack(enc: u8[ENC_N], x: f32[N]) -> void {
   for blk in 0..NB {
