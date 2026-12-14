@@ -48,7 +48,15 @@ jobs:
             echo ''
             echo '--- 3. NATIVE (-march=native) BUILD ---'
             ./bench_native
-          } >> bench_output.log 2>&1
+          } >> bench_output.log 2>&1 || { cat bench_output.log; exit 1; }
+      - name: Upload benchmark log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xpv4-simd-bench-${{ github.sha }}
+          path: bench_output.log
+          if-no-files-found: warn
+          retention-days: 14
       - name: Report Result to Gemini Bridge
         if: always() && inputs.job_id != ''
         env:

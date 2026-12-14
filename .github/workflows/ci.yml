@@ -11,6 +11,7 @@ on:
       - 'docs/**'
       - '*.md'
   pull_request:
+  workflow_dispatch:
 
 jobs:
   test:
@@ -24,11 +25,26 @@ jobs:
         run: pip install numpy
       - name: Compiler and library tests
         run: |
-          python tests/test_xlc.py
+          set -o pipefail
+          python tests/test_xlc.py 2>&1 | tee ci.log
           for f in tests/test_generics.py tests/test_simd_codegen.py tests/test_xeno.py tests/test_xpv4.py tests/test_xpv4py.py tests/test_tensor.py tests/test_autodiff.py tests/test_gpu_and_simd.py; do
-            echo "== $f"; python "$f" || exit 1
+            echo "== $f" | tee -a ci.log; python "$f" 2>&1 | tee -a ci.log || exit 1
           done
       - name: Codex claims
-        run: python bench/verify_codex.py
+        run: |
+          set -o pipefail
+          python bench/verify_codex.py 2>&1 | tee -a ci.log
       - name: Bench smoke (builds every kernel, checks parity, short timing)
-        run: python bench/run_bench.py --trials 3 --rounds 1 --no-native --report bench/build/ci_results.md
+        run: |
+          set -o pipefail
+          python bench/run_bench.py --trials 3 --rounds 1 --no-native --report bench/build/ci_results.md 2>&1 | tee -a ci.log
+      - name: Upload CI outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-${{ github.sha }}
+          path: |
+            ci.log
+            bench/build/ci_results.md
+          if-no-files-found: warn
+          retention-days: 14
