@@ -3,12 +3,12 @@
 Each example is a small `.xl` program compiled and run with the repo's own
 compiler and libraries:
 
-```
+```sh
 python examples/build.py hello
 ```
 
-`build.py` stages the example and a copy of `lib/*.xl` in `build/examples/`,
-compiles with `xlc`, links with gcc and runs it.
+`build.py` stages the example and a copy of `lib/*.xl` in
+`build/examples/`, compiles with `xlc`, links with gcc and runs it.
 
 | Example | Shows |
 |---|---|
@@ -16,6 +16,15 @@ compiles with `xlc`, links with gcc and runs it.
 | `tensor_demo.xl` | `import tensor`: shape-generic elementwise ops, reductions, softmax and a 2-D matmul |
 | `autodiff_demo.xl` | `import autodiff`: a tape, `ad_backward`, and gradient descent on `(w*x - y)^2` |
 | `xeno_demo.xl` | `import xeno`: the XENO codec round trip (9 bits/weight) with the measured error |
-| `tiny_gpt.xl` | a complete 2-layer GPT forward pass (RMSNorm, causal attention, SwiGLU, residuals, lm_head) checked against numpy by `tests/test_gpt_forward.py` |
+| `tiny_gpt.xl` | A two-layer decoder-only Transformer with learned positions, RMSNorm, causal attention, SwiGLU, full prefill and incremental KV-cache decode |
 
-`tiny_gpt.xl` exports `forward`, not `run`, so `build.py` does not run it: its driver is the parity test (`python tests/test_gpt_forward.py`).
+Run the inference showcase from the repository root:
+
+```sh
+python examples/tiny_gpt_infer.py --prompt 1,3,7 --steps 5
+python tests/test_gpt_forward.py
+```
+
+The tiny GPT uses deterministic synthetic weights by default. It demonstrates
+XL compilation, the exported C ABI, prefill/decode parity and K/V cache
+indexing; it is not a pretrained model and does not claim language quality.
