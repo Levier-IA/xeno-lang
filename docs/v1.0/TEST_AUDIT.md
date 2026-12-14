@@ -19,6 +19,7 @@ i7-7660U. Full log: `%TEMP%\opencode\xl-v1\tests.log` (session machine).
 | Print | `python tests/test_print.py` | OK | - |
 | GPU/SIMD targets | `python tests/test_gpu_and_simd.py` | **3 tests OK** | 3 s |
 | SIMD codegen | `python tests/test_simd_codegen.py` | **11 tests OK** | 30 s |
+| GPT forward vs numpy | `python tests/test_gpt_forward.py` | **OK** (logits within 1e-3 rel, argmax equal) | 4.6 s |
 | Codex claims | `python bench/verify_codex.py` | exit 0 (all checks pass) | - |
 | Bench parity | `python bench/run_bench.py --trials 1` | **0 parity failures**, 71/73 wins vs C -O2, geomean 6.44x | - |
 

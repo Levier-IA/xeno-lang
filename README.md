@@ -7,6 +7,7 @@
 [![C11](https://img.shields.io/badge/output-C11-lightgrey.svg)](#)
 [![kernels](https://img.shields.io/badge/benchmark-73%20kernels-brightgreen.svg)](bench/kernels.xl)
 [![parity](https://img.shields.io/badge/parity-73%2F73-brightgreen.svg)](docs/RESULTS_50.md)
+[![GPU](https://img.shields.io/badge/GPU-CUDA%20%2B%20WGSL-76b900.svg)](docs/v1.0/T4_GPU_RUN.md)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-Sponsor-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/bahira)
 
 <p align="center">
@@ -14,9 +15,19 @@
 </p>
 
 A small, statically shaped, AI-native language that compiles to C99.
-XL makes tensor shapes part of the type system, exposes AI primitives as builtins, and lets one backend specialize the same source for scalar or AVX2+FMA targets.
+XL makes tensor shapes part of the type system, exposes AI primitives as builtins, and lets one backend specialize the same source for scalar or AVX2+FMA targets (and for CUDA / WGSL through `xlc_gpu.py`).
 
-This is **v1.0**: a real compiler, a real runtime, and a reproducible 73-kernel benchmark.
+This is **v1.1**: a real compiler, a real runtime, a reproducible 73-kernel benchmark, and GPU codegen that has executed on a Tesla T4.
+
+## Quick start
+
+```
+pip install -e .                        # Python 3.10+, a C compiler on PATH
+xlc --version                           # xlc 1.1.0
+xlc tests/smoke.xl -o smoke.c --manifest smoke.json
+gcc -O3 -mavx2 -mfma -std=c11 -I runtime smoke.c -lm -o smoke
+python examples/build.py hello          # compile, link and run examples/hello.xl
+```
 
 ## Dashboard
 
@@ -50,6 +61,34 @@ Three kernels every AI stack runs, with charts generated from the measured table
 | `softmax_f32` (256 rows x 128) | **56.7 us** | 450 us | **7.94x** | **6.45x** |
 
 Full write-up with the per-build tables and the honest caveats: [`docs/showcase/README.md`](docs/showcase/README.md).
+
+## GPU: CUDA and WGSL backends
+
+`python xlc_gpu.py module.xl --target cuda|wgsl -o module.cu|module.wgsl` emits the `@export` kernels of a module as GPU kernels:
+
+- elementwise loops become grid-stride loops over the whole launch;
+- reductions (one accumulator, `+ * max min`) become shared-memory / workgroup tree reductions with the result broadcast;
+- a kernel that cannot be proven parallel keeps an explicit single-thread fallback, named in a comment - never a silent race.
+
+Measured on a Tesla T4 (sm_75, 40 SMs), same XL source compiled to CUDA and to C99, identical inputs, compared element by element - `notebooks/t4_gpu_verify.ipynb`:
+
+| Check | Result |
+|---|---|
+| reduction kernel (`pack_and_scale`) | **bit-exact**, 64/64 int8 |
+| elementwise 128 and 65536 elements | max diff **2.4e-07** and **4.8e-07** |
+| elementwise 65536, GPU vs CPU time | **118x - 122x** faster on the T4 |
+
+The generated CUDA is compiled by the real `nvcc` in CI ([`docs/v1.0/GPU_CI.md`](docs/v1.0/GPU_CI.md)); execution, limits and caveats: [`docs/v1.0/GPU.md`](docs/v1.0/GPU.md), [`docs/v1.0/T4_GPU_RUN.md`](docs/v1.0/T4_GPU_RUN.md).
+
+## Language and libraries
+
+- [`docs/LANGUAGE.md`](docs/LANGUAGE.md): the reference - static shapes, structs, heap and strings, shape generics, modules, SIMD codegen, GPU codegen.
+- [`docs/API.md`](docs/API.md): every function of every library, with real signatures.
+- `lib/xeno.xl` (XENO codec, binding `lib/xenopy.py`), `lib/xpv4.xl` (exact top-k retrieval, binding `lib/xpv4py.py`), `lib/tensor.xl`, `lib/autodiff.xl`, `lib/spear.xl`, and `libxl` (`lib/xl.h` + `libxl.a`).
+- [`examples/`](examples/README.md): runnable programs (`python examples/build.py hello`), including a full GPT forward pass (`examples/tiny_gpt.xl`) checked against numpy by `tests/test_gpt_forward.py`.
+- [`docs/codegraph/`](docs/codegraph/README.md): definitions, call edges and the C runtime surface of the compiler.
+
+## Otherwise applied
 
 Applied elsewhere: [omega-inference](https://github.com/bahira/omega-inference) ports its exact integer margin table and acquire to XL and benchmarks them against Python and numpy - see the [report](https://bahira.github.io/omega-inference/) and [`benchmarks/xl/`](https://github.com/bahira/omega-inference/tree/main/benchmarks/xl).
 

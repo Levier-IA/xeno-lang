@@ -1,0 +1,145 @@
+// tiny_gpt.xl - a complete pre-norm GPT forward pass in XL.
+//
+// Two transformer blocks (RMSNorm -> causal multi-head attention -> residual
+// -> RMSNorm -> SwiGLU MLP -> residual), then a final RMSNorm and the lm_head
+// for the last position. Every weight lives in one flat array `w` (the layout
+// below) so the ABI is one kernel:
+//
+//   @export fn forward(logits: f32[VOCAB], tokens: usize[SEQ], w: f32[WT])
+//
+// The Python test tests/test_gpt_forward.py fills `w`, runs this kernel and
+// compares the logits with a numpy reference of the same math.
+//
+// Layout of w (row-major [out][in] matrices):
+//   tok_emb   [VOCAB][D]
+//   for each layer:
+//     rms1_gamma [D], wq [D][D], wk [D][D], wv [D][D], wo [D][D],
+//     rms2_gamma [D], wgate [D][FF], wup [D][FF], wdown [FF][D]
+//   rms_gamma [D]
+//   lm_head   [VOCAB][D]
+
+const SEQ: usize = 8
+const D: usize = 32
+const HEADS: usize = 2
+const HD: usize = D / HEADS
+const FF: usize = 64
+const VOCAB: usize = 32
+const LAYERS: usize = 2
+
+const EMB: usize = VOCAB * D
+const LAYER_W: usize = D + 4 * D * D + D + 2 * D * FF + FF * D
+const NORM: usize = EMB + LAYERS * LAYER_W
+const LM: usize = NORM + D
+const WT: usize = LM + VOCAB * D
+
+// out[i] = sum_k w[off + i * N + k] * x[k]
+fn matvec<M: usize, N: usize>(out: f32[M], w: f32[WT], off: usize, x: f32[N]) -> void {
+  for i in 0..M {
+    let acc: f32 = 0.0
+    for k in 0..N { acc += w[off + i * N + k] * x[k] }
+    out[i] = acc
+  }
+}
+
+// out = x / rms(x) * w[goff ...]
+fn rmsnorm_row(out: f32[D], x: f32[D], w: f32[WT], goff: usize) -> void {
+  let s: f32 = 0.0
+  for d in 0..D { s += x[d] * x[d] }
+  let rs: f32 = sqrt(s / f32(D) + 1e-6)
+  for d in 0..D { out[d] = x[d] / rs * w[goff + d] }
+}
+
+// causal multi-head attention over the full D-wide Q/K/V rows
+fn attn(out: f32[SEQ][D], q: f32[SEQ][D], k: f32[SEQ][D], v: f32[SEQ][D]) -> void {
+  let s: f32[SEQ]
+  for hh in 0..HEADS {
+    let ho: usize = hh * HD
+    for i in 0..SEQ {
+      for j in 0..SEQ {
+        if j <= i {
+          let acc: f32 = 0.0
+          for d in 0..HD { acc += q[i, ho + d] * k[j, ho + d] }
+          s[j] = acc * (1.0 / f32(HD))
+        } else {
+          s[j] = -1e30
+        }
+      }
+      let mx: f32 = s[0]
+      for j in 1..SEQ { if s[j] > mx { mx = s[j] } }
+      let sum: f32 = 0.0
+      for j in 0..SEQ {
+        s[j] = exp_fast(s[j] - mx)
+        sum += s[j]
+      }
+      for d in 0..HD {
+        let o: f32 = 0.0
+        for j in 0..SEQ { o += s[j] * v[j, ho + d] }
+        out[i, ho + d] = o / sum
+      }
+    }
+  }
+}
+
+@export
+fn forward(logits: f32[VOCAB], tokens: usize[SEQ], w: f32[WT]) -> void {
+  let h: f32[SEQ][D]
+  for s in 0..SEQ {
+    for d in 0..D { h[s, d] = w[tokens[s] * D + d] }
+  }
+
+  for layer in 0..LAYERS {
+    let b: usize = EMB + layer * LAYER_W
+    let qoff: usize = b + D
+    let koff: usize = qoff + D * D
+    let voff: usize = koff + D * D
+    let ooff: usize = voff + D * D
+    let r2: usize = ooff + D * D
+    let goff: usize = r2 + D
+    let uoff: usize = goff + D * FF
+    let doff: usize = uoff + D * FF
+
+    // 1. pre-norm + QKV
+    let n: f32[SEQ][D]
+    let q: f32[SEQ][D]
+    let k: f32[SEQ][D]
+    let v: f32[SEQ][D]
+    for s in 0..SEQ {
+      rmsnorm_row(n[s], h[s], w, b)
+      matvec(q[s], w, qoff, n[s])
+      matvec(k[s], w, koff, n[s])
+      matvec(v[s], w, voff, n[s])
+    }
+
+    // 2. causal attention, out projection, residual
+    let a: f32[SEQ][D]
+    attn(a, q, k, v)
+    let o: f32[SEQ][D]
+    for s in 0..SEQ {
+      matvec(o[s], w, ooff, a[s])
+      for d in 0..D { h[s, d] += o[s, d] }
+    }
+
+    // 3. pre-norm + SwiGLU MLP, residual
+    let n2: f32[SEQ][D]
+    let g: f32[SEQ][FF]
+    let u: f32[SEQ][FF]
+    for s in 0..SEQ {
+      rmsnorm_row(n2[s], h[s], w, r2)
+      matvec(g[s], w, goff, n2[s])
+      matvec(u[s], w, uoff, n2[s])
+    }
+    for s in 0..SEQ {
+      for f in 0..FF { g[s, f] = g[s, f] / (1.0 + exp_fast(-g[s, f])) * u[s, f] }
+    }
+    let m: f32[SEQ][D]
+    for s in 0..SEQ {
+      matvec(m[s], w, doff, g[s])
+      for d in 0..D { h[s, d] += m[s, d] }
+    }
+  }
+
+  // final norm + lm_head for the last position
+  let hn: f32[SEQ][D]
+  for s in 0..SEQ { rmsnorm_row(hn[s], h[s], w, NORM) }
+  matvec(logits, w, LM, hn[SEQ - 1])
+}
