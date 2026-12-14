@@ -1,0 +1,50 @@
+name: Publish
+
+# Builds the wheel and sdist on every tag and publishes them to PyPI with
+# trusted publishing (no token in the repo). The PyPI side must have the
+# trusted publisher configured for this repo + workflow + environment; until
+# then the publish step fails and the artifacts stay downloadable below.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Build
+        run: |
+          python -m pip install build
+          python -m build
+      - name: Check the wheel installs and the console script works
+        run: |
+          python -m venv /tmp/venv
+          /tmp/venv/bin/pip install --no-deps dist/*.whl
+          /tmp/venv/bin/xlc --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ github.sha }}
+          path: dist/
+          retention-days: 30
+
+  publish:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write  # trusted publishing
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-${{ github.sha }}
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@release/v1

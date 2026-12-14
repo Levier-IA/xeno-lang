@@ -1,0 +1,47 @@
+// tensor_demo.xl - the tensor library from XL code.
+// Run: python examples/build.py tensor_demo
+import tensor
+
+@export
+fn run() -> void {
+  let a: f32[8]
+  let b: f32[8]
+  let o: f32[8]
+  for i in 0..8 {
+    a[i] = f32(i)
+    b[i] = 2.0 * f32(i)
+  }
+
+  add8(o, a, b)              // shape-generic tadd monomorphized at S = 8
+  print("a + b =")
+  for i in 0..8 {
+    print(" ")
+    print(o[i])
+  }
+  newline()
+
+  print("sum = ")
+  print(sum8(o))
+  newline()
+
+  let p: f32[8]
+  softmax8(p, o)
+  print("softmax sum = ")
+  print(sum8(p))
+  newline()
+
+  // 2-D: a[3][4] x b[4][5] -> c[3][5]
+  let m: f32[3][4]
+  let n: f32[4][5]
+  let c: f32[3][5]
+  for i in 0..3 {
+    for j in 0..4 { m[i, j] = f32(i) + f32(j) }
+  }
+  for i in 0..4 {
+    for j in 0..5 { n[i, j] = f32(i) - f32(j) }
+  }
+  matmul(c, m, n)
+  print("c[0,0] = ")
+  print(c[0, 0])
+  newline()
+}
