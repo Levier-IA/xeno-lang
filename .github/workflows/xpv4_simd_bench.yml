@@ -26,6 +26,7 @@ jobs:
       - name: Compile C99 Scalar, AVX2, and Native (-march=native) Binaries
         id: compile
         run: |
+          set -o pipefail
           {
             echo ''
             echo '=== COMPILATION ==='
@@ -33,7 +34,7 @@ jobs:
             gcc -O3 -std=c99 -mavx2 -mfma benchmarks/xpv4_unified_simd_kv_rag.c -lm -o bench_avx2
             gcc -O3 -std=c99 -march=native benchmarks/xpv4_unified_simd_kv_rag.c -lm -o bench_native
             echo 'Compilation OK'
-          } >> bench_output.log 2>&1
+          } 2>&1 | tee -a bench_output.log
       - name: Execute Benchmarks
         id: bench
         run: |
