@@ -37,6 +37,22 @@ def _build(rows, pages, dim, k):
     if key in _LIBS:
         return _LIBS[key]
 
+    d = os.path.join(_CACHE, key)
+    ext = ".dll" if sys.platform == "win32" else ".dylib" if sys.platform == "darwin" else ".so"
+    lib_path = os.path.join(d, "xpv4" + ext)
+    if not os.path.exists(lib_path):  # disk cache: compile once across processes
+        _compile(rows, pages, dim, k, d, lib_path)
+
+    lib = ctypes.CDLL(lib_path)
+    lib.xl_xpv4_page_bounds.argtypes = [_F, _F, _F]
+    lib.xl_xpv4_topk_prepared.argtypes = [_I, _F, _I, _F, _F, _F, _F]
+    lib.xl_xpv4_page_bounds.restype = None
+    lib.xl_xpv4_topk_prepared.restype = None
+    _LIBS[key] = lib
+    return lib
+
+
+def _compile(rows, pages, dim, k, d, lib_path):
     with open(os.path.join(HERE, "xpv4.xl"), encoding="utf-8") as fh:
         src = fh.read()
     for name, val in (("D", dim), ("ROWS", rows), ("PAGES", pages), ("K", k)):
@@ -44,7 +60,6 @@ def _build(rows, pages, dim, k):
         if n != 1:
             raise ValueError(f"expected exactly one 'const {name}', found {n}")
 
-    d = os.path.join(_CACHE, key)
     os.makedirs(d, exist_ok=True)
     xl_path = os.path.join(d, "xpv4.xl")
     with open(xl_path, "w", encoding="utf-8") as fh:
@@ -54,8 +69,6 @@ def _build(rows, pages, dim, k):
     with open(c_path, "w", encoding="utf-8") as fh:
         fh.write(code)
 
-    ext = ".dll" if sys.platform == "win32" else ".dylib" if sys.platform == "darwin" else ".so"
-    lib_path = os.path.join(d, "xpv4" + ext)
     cmd = ["gcc", "-O3", "-mavx2", "-mfma", "-std=c11", "-I", os.path.join(ROOT, "runtime"), c_path, "-lm", "-o", lib_path]
     # Windows: export every symbol and link the runtime statically so the DLL
     # has no MinGW dependencies to find on PATH. POSIX: -shared -fPIC.
@@ -65,15 +78,7 @@ def _build(rows, pages, dim, k):
         cmd[1:1] = ["-shared", "-fPIC"]
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode:
-        raise RuntimeError(f"gcc failed for {key}:\n{r.stderr[-2000:]}")
-
-    lib = ctypes.CDLL(lib_path)
-    lib.xl_xpv4_page_bounds.argtypes = [_F, _F, _F]
-    lib.xl_xpv4_topk_prepared.argtypes = [_I, _F, _I, _F, _F, _F, _F]
-    lib.xl_xpv4_page_bounds.restype = None
-    lib.xl_xpv4_topk_prepared.restype = None
-    _LIBS[key] = lib
-    return lib
+        raise RuntimeError(f"gcc failed for {rows}_{pages}_{dim}_{k}:\n{r.stderr[-2000:]}")
 
 
 def _fp(a):
