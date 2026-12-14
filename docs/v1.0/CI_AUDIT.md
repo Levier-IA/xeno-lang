@@ -57,3 +57,11 @@ The root cause is not yet known: the next run will show the gcc error.
 
 - The post-push runs of the edited workflows (they need the commit on main).
 - deploy-pages.yml and shipstatic_deploy.yml were not dispatched.
+
+## Post-push verification (v1.0 commit 9d06a10)
+
+| Run | Workflow | Conclusion |
+|---|---|---|
+| 49363978817 | CI | **success** - artifact `ci-9d06a10...` downloaded (ci.log + bench/build/ci_results.md) |
+| 49363978661 | Deploy GitHub Pages | failure, then rerun and push 855ab5a: **success**. The failure was a transient artifact race in `actions/deploy-pages@v4` ("Found 0 artifact(s)" right after a successful `upload-pages-artifact`: "Artifact github-pages has been successfully uploaded! Final size is 156605 bytes"), not a repo defect. The site https://bahira.github.io/xeno-lang/ is deployed.
+| 49363978873 | XL Auto-Improve & Parity Loop | bot workflow, not a CI gate |
