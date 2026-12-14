@@ -31,16 +31,20 @@ fn rmsnorm(out: f32[D], x: f32[D], w: f32[WT], off: usize) -> void {
   for i in 0..D { out[i] = x[i] * inv * w[off + i] }
 }
 
-// Llama RoPE uses rotate_half: first and second halves are paired.
+// Llama RoPE applies rotate_half independently inside each attention head.
+// For head_dim=64, each head pairs its first 32 channels with its last 32.
 fn apply_rope(x: f32[D], pos: usize) -> void {
-  for i in 0..HD {
-    let angle: f32 = f32(pos) * exp(-f32(i) * 0.2878231366)
-    let c: f32 = cos(angle)
-    let s: f32 = sin(angle)
-    let a: f32 = x[i]
-    let b: f32 = x[i + HD]
-    x[i] = a * c - b * s
-    x[i + HD] = b * c + a * s
+  for hh in 0..HEADS {
+    let base: usize = hh * HD
+    for i in 0..(HD / 2) {
+      let angle: f32 = f32(pos) * exp(-f32(i) * 0.2878231366)
+      let c: f32 = cos(angle)
+      let s: f32 = sin(angle)
+      let a: f32 = x[base + i]
+      let b: f32 = x[base + i + HD / 2]
+      x[base + i] = a * c - b * s
+      x[base + i + HD / 2] = b * c + a * s
+    }
   }
 }
 
