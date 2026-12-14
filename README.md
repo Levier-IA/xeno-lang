@@ -77,6 +77,12 @@ Three kernels every AI stack runs, with charts generated from the measured table
 | `gemm_f32` (128x128 x 128x128) | **204 us** | 5.53 ms | **27.09x** | **22.93x** |
 | `softmax_f32` (256 rows x 128) | **56.7 us** | 450 us | **7.94x** | **6.45x** |
 
+![attention_f32: XL vs the C baselines](https://raw.githubusercontent.com/bahira/xeno-lang/main/docs/showcase/attention_f32.png)
+
+![gemm_f32: XL vs the C baselines](https://raw.githubusercontent.com/bahira/xeno-lang/main/docs/showcase/gemm_f32.png)
+
+![softmax_f32: XL vs the C baselines](https://raw.githubusercontent.com/bahira/xeno-lang/main/docs/showcase/softmax_f32.png)
+
 Full write-up with the per-build tables and the honest caveats: [`docs/showcase/README.md`](docs/showcase/README.md).
 
 ## GPU: CUDA and WGSL backends
