@@ -50,8 +50,11 @@ jobs:
 
       - name: Runtime header (fast-math build, as in test_runtime_fast_math)
         run: |
+          # clang rejects isfinite() under -ffast-math (nan/inf are disabled there);
+          # the warning is about the test's check, not about the runtime code.
           ${{ matrix.cc }} -std=c11 -O3 -mavx2 -mfma -ffast-math $SAN \
-            -Wall -Wextra -Werror -I runtime tests/test_runtime.c -lm -o rtf_asan
+            -Wall -Wextra -Werror ${{ matrix.cc == 'clang' && '-Wno-nan-infinity-disabled' || '' }} \
+            -I runtime tests/test_runtime.c -lm -o rtf_asan
           ./rtf_asan
 
       - name: XENO synthetic parity (portable-c99 profile)
