@@ -17,8 +17,6 @@
 
 A small, statically shaped, AI-native language that compiles to C99.
 This is **v1.2.0**: a real compiler, a real runtime, a reproducible 73-kernel benchmark, and CUDA / WGSL code generation. GPU execution measurements are documented separately with their hardware and verification limits.
-=======
->>>>>>> 2220954 (feat(showcase): autodiff and XENO codec demos with real terminal cards -- tools/make_showcase.py runs the examples and renders docs/assets/showcase (autodiff.gif, xeno.png) used by the README)
 
 ## Quick start
 
@@ -102,7 +100,7 @@ The generated CUDA is compiled by the real `nvcc` in CI ([`docs/v1.0/GPU_CI.md`]
 - [`docs/LANGUAGE.md`](docs/LANGUAGE.md): the reference - static shapes, structs, heap and strings, shape generics, modules, SIMD codegen, GPU codegen.
 - [`docs/API.md`](docs/API.md): every function of every library, with real signatures.
 - `lib/xeno.xl` (XENO codec, binding `lib/xenopy.py`), `lib/xpv4.xl` (exact top-k retrieval, binding `lib/xpv4py.py`), `lib/tensor.xl`, `lib/autodiff.xl`, `lib/spear.xl`, and `libxl` (`lib/xl.h` + `libxl.a`).
-- [`examples/`](examples/README.md): runnable programs (`python examples/build.py hello`), including a full GPT forward pass (`examples/tiny_gpt.xl`) checked against numpy by `tests/test_gpt_forward.py`.
+- [`examples/`](examples/README.md): runnable programs (`python examples/build.py hello`), including a two-layer decoder-only Transformer with learned positions and incremental K/V-cache decoding. Both full prefill and cached decode are checked against an independent NumPy reference; see [`docs/INFERENCE.md`](docs/INFERENCE.md).
 - [`docs/codegraph/`](docs/codegraph/README.md): definitions, call edges and the C runtime surface of the compiler.
 
 ## Otherwise applied
