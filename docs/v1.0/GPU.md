@@ -38,8 +38,11 @@ accumulators are only `+`, `*`, `max`, `min` (not `-`/`/`: not associative).
 
 ## Not verified / remaining
 
-- **No GPU executed anything**: no CUDA toolkit or GPU on this machine. The
-  numerics of the parallel kernels are unverified beyond the CPU shim compile.
+- **No GPU executed anything on the dev machine**: no CUDA toolkit or GPU
+  there. The CUDA output is compiled by the real nvcc in CI
+  (`docs/v1.0/GPU_CI.md`), and it was executed on a Tesla T4 with the Colab
+  notebook (`docs/v1.0/T4_GPU_RUN.md`: 3/3 parity PASS, 118-122x GPU/CPU on
+  the 65536-element elementwise kernel).
 - No cross-block reduction: reduction kernels must launch with one block
   (CUDA) / one workgroup (WGSL), stated in the generated comment.
 - No shared-memory tiling, vectorized loads, or coalescing analysis: the

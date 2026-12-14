@@ -192,6 +192,22 @@ the ASan/UBSan build can only run in CI
 - **Performance claims** of `README.md` / `docs/RESULTS_50.md`: not
   re-measured at full trials; only the smoke run above was done.
 
+## 6. GPU execution: verified on a Tesla T4 (user-provided output)
+
+The dev machine has no GPU. The Colab notebook `notebooks/t4_gpu_verify.ipynb`
+was executed by the repo owner on a Tesla T4 (sm_75, 40 SMs, 14.6 GB, driver
+580.82.07, CUDA 13.0, nvcc 13.0). Full analysis: `docs/v1.0/T4_GPU_RUN.md`.
+
+```
+[device] Tesla T4 sm_75, 40 SMs, 14.6 GB
+[parity] pack_and_scale PASS (64/64 int8 equal)
+[parity] vec_silu       PASS max|gpu-cpu| = 2.384e-07
+[parity] vec_silu_big   PASS max|gpu-cpu| = 4.768e-07
+[time]   vec_silu_big N=65536: GPU 0.0086 ms/iter, CPU 1.0131 ms/iter, GPU/CPU = 118.02x
+```
+
+This output was pasted by the user; the assistant did not re-execute it.
+
 ## Verdicts
 
 | Element | Verdict |
@@ -202,5 +218,6 @@ the ASan/UBSan build can only run in CI
 | Standalone C tests (runtime, asm, v04, synthetic, plato) | TRUE locally (rc 0) |
 | ASan/UBSan on this machine | UNVERIFIABLE locally (CI) |
 | clang builds | UNVERIFIABLE (not installed) |
-| GPU targets executed | UNVERIFIABLE (no GPU) |
+| GPU targets compiled by nvcc | TRUE in CI (`docs/v1.0/GPU_CI.md`) |
+| GPU kernels executed | TRUE on a Tesla T4, user-run (`docs/v1.0/T4_GPU_RUN.md`) |
 | `v1.0` tree test status | UNVERIFIED (tests ran on `main`) |
