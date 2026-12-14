@@ -425,6 +425,23 @@ HF_NAMES = {
 }
 
 
+def _find_key(d, key):
+    """First value of `key` anywhere in a nested dict (config formats move)."""
+    if isinstance(d, dict):
+        if key in d:
+            return d[key]
+        for v in d.values():
+            r = _find_key(v, key)
+            if r is not None:
+                return r
+    elif isinstance(d, (list, tuple)):
+        for v in d:
+            r = _find_key(v, key)
+            if r is not None:
+                return r
+    return None
+
+
 def config_from_hf(m) -> Config:
     h = m.config
     SUPPORTED = {"qwen2", "llama"}
@@ -434,6 +451,9 @@ def config_from_hf(m) -> Config:
             f"(supported: {sorted(SUPPORTED)} - attention + RMSNorm + RoPE + SwiGLU). "
             f"Hybrid architectures (conv/mamba/linear-attention blocks, e.g. LiquidAI LFM2) "
             f"need their own block in notebooks/models_xl.py.")
+    raw = h.to_dict() if hasattr(h, "to_dict") else dict(h)
+    # transformers moves these around between versions: read the raw dict
+    theta = _find_key(raw, "rope_theta")
     D = h.hidden_size
     NH = h.num_attention_heads
     NKV = getattr(h, "num_key_value_heads", NH)
@@ -441,9 +461,9 @@ def config_from_hf(m) -> Config:
         name=m.config.name_or_path if hasattr(m.config, "name_or_path") else "hf",
         D=D, NH=NH, NKV=NKV, HD=getattr(h, "head_dim", D // NH) or D // NH,
         FF=h.intermediate_size, V=h.vocab_size, NL=h.num_hidden_layers,
-        SMAX=64, theta=float(getattr(h, "rope_theta", 10000.0)),
-        bias=bool(getattr(h, "attention_bias", False)),
-        tied=bool(getattr(h, "tie_word_embeddings", False)),
+        SMAX=64, theta=float(theta) if theta else 10000.0,
+        bias=False,  # corrected from the state dict in hf_run
+        tied=bool(_find_key(raw, "tie_word_embeddings") or False),
         eps=float(getattr(h, "rms_norm_eps", 1e-6)),
     )
 
@@ -483,8 +503,13 @@ def hf_run(model_id: str, n_gen: int = 5) -> int:
     hf.eval()
     c = config_from_hf(hf)
     c.SMAX = 128
+    sd = hf.state_dict()
+    # the state dict is the ground truth for these two, whatever the config says
+    c.bias = any(k.endswith("self_attn.q_proj.bias") for k in sd)
+    c.tied = "lm_head.weight" not in sd
     print(f"{model_id}: {c}")
-    w = hf_weights(c, hf.state_dict())
+    print(f"  theta={c.theta} (config), bias={c.bias} (q_proj.bias present), tied={c.tied} (lm_head absent)")
+    w = hf_weights(c, sd)
     xl = XLModel(c, w)
 
     prompt = "The capital of France is"
