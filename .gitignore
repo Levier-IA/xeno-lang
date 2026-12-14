@@ -9,3 +9,6 @@ __pycache__/
 *.pyc
 bench/_build*
 docs/_site/
+build/
+*.egg-info/
+
