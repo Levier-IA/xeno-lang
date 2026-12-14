@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
-"""Full-sequence and incremental KV-cache parity for the XL tiny GPT.
-
-Both exported XL paths are compiled to C and checked against a NumPy reference:
-- forward(): full causal prefill, with a variable active prefix length.
-- decode(): one-token decode with caller-owned per-layer K/V caches.
-
-Run: python tests/test_gpt_forward.py
-"""
+"""Full prefill and incremental KV-cache parity for the XL tiny GPT."""
 import os
 import subprocess
 import sys
@@ -36,8 +29,7 @@ def make_weights():
     return np.sin(i * np.float32(0.017)) * np.float32(0.3)
 
 
-def reference(w64, tokens):
-    w = w64
+def reference(w, tokens):
     n_tokens = len(tokens)
     h = np.stack([
         w[tokens[s] * D:(tokens[s] + 1) * D]
@@ -67,19 +59,15 @@ def reference(w64, tokens):
         q = matvec(qoff, n, D, D)
         k = matvec(koff, n, D, D)
         v = matvec(voff, n, D, D)
-
         a = np.zeros_like(q)
         for hh in range(HEADS):
             ho = hh * HD
-            qh = q[:, ho:ho + HD]
-            kh = k[:, ho:ho + HD]
-            vh = v[:, ho:ho + HD]
-            scores = qh @ kh.T * (1.0 / np.sqrt(HD))
+            scores = q[:, ho:ho + HD] @ k[:, ho:ho + HD].T * (1.0 / np.sqrt(HD))
             scores[np.triu_indices(n_tokens, 1)] = -np.inf
             scores -= scores.max(axis=1, keepdims=True)
             probs = np.exp(scores)
             probs /= probs.sum(axis=1, keepdims=True)
-            a[:, ho:ho + HD] = probs @ vh
+            a[:, ho:ho + HD] = probs @ v[:, ho:ho + HD]
 
         h = h + matvec(ooff, a, D, D)
         n2 = rmsnorm(h, r2)
@@ -100,31 +88,44 @@ class TestGptForward(unittest.TestCase):
 
         self.assertEqual([m["name"] for m in manifest], ["forward", "decode"])
         self.assertEqual([a["name"] for a in manifest[0]["args"]],
-                         ["logits", "tokens", "length", "w"])
+                         ["logits", "tokens", "length", "w", "k_cache", "v_cache"])
         self.assertEqual([a["name"] for a in manifest[1]["args"]],
                          ["logits", "token", "pos", "w", "k_cache", "v_cache"])
 
         driver = r"""
 #include <stdio.h>
 #include <math.h>
+#include <string.h>
 #include "out.c"
 int main(void) {
   static float w[WT];
   static size_t tokens[SEQ];
-  static float kc[LAYERS][SEQ][D];
-  static float vc[LAYERS][SEQ][D];
+  static float pkc[LAYERS][SEQ][D], pvc[LAYERS][SEQ][D];
+  static float dkc[LAYERS][SEQ][D], dvc[LAYERS][SEQ][D];
   for (int i = 0; i < WT; ++i) w[i] = sinf((float)i * 0.017f) * 0.3f;
   for (int s = 0; s < SEQ; ++s) tokens[s] = (size_t)((s * 7 + 3) % VOCAB);
 
   for (size_t length = 1; length <= SEQ; ++length) {
     float prefill[VOCAB], decode[VOCAB];
-    xl_forward(prefill, tokens, length, w);
-    xl_decode(decode, tokens[length - 1], length - 1, w, &kc[0][0][0], &vc[0][0][0]);
+    xl_forward(prefill, tokens, length, w, &pkc[0][0][0], &pvc[0][0][0]);
+    memset(dkc, 0, sizeof(dkc));
+    memset(dvc, 0, sizeof(dvc));
+    for (size_t pos = 0; pos < length; ++pos)
+      xl_decode(decode, tokens[pos], pos, w, &dkc[0][0][0], &dvc[0][0][0]);
+
     printf("P %zu", length);
     for (int v = 0; v < VOCAB; ++v) printf(" %.9g", prefill[v]);
     printf("\nD %zu", length);
     for (int v = 0; v < VOCAB; ++v) printf(" %.9g", decode[v]);
     printf("\n");
+
+    if (length < SEQ) {
+      float next[VOCAB];
+      xl_decode(next, tokens[length], length, w, &pkc[0][0][0], &pvc[0][0][0]);
+      printf("N %zu", length + 1);
+      for (int v = 0; v < VOCAB; ++v) printf(" %.9g", next[v]);
+      printf("\n");
+    }
   }
   return 0;
 }
@@ -164,6 +165,12 @@ int main(void) {
             self.assertEqual(int(np.argmax(decode)), int(np.argmax(ref)))
             self.assertFalse(np.any(np.isnan(prefill)))
             self.assertFalse(np.any(np.isnan(decode)))
+            if length < SEQ:
+                next_ref = reference(w, tokens[:length + 1])
+                next_logits = rows[("N", length + 1)]
+                next_scale = max(1.0, float(np.abs(next_ref).max()))
+                self.assertLess(float(np.abs(next_logits - next_ref).max()), 1e-3 * next_scale,
+                                f"prefill cache continuation mismatch at prefix {length + 1}")
 
 
 if __name__ == "__main__":
