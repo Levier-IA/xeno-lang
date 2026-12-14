@@ -24,11 +24,36 @@ jobs:
         run: |
           python -m pip install build
           python -m build
-      - name: Check the wheel installs and the console script works
+      - name: Check the wheel installs and all console entry points work
         run: |
           python -m venv /tmp/venv
           /tmp/venv/bin/pip install --no-deps dist/*.whl
           /tmp/venv/bin/xlc --version
+          /tmp/venv/bin/xlc-gpu --help
+          test -f /tmp/venv/share/xl/runtime/xl_runtime.h
+          test -f /tmp/venv/share/xl/runtime/xl_v04.h
+          test -f /tmp/venv/share/xl/lib/xeno.xl
+          /tmp/venv/bin/python - <<'PY'
+          import json
+          import subprocess
+
+          def frame(message):
+              body = json.dumps(message, separators=(",", ":"))
+              return f"Content-Length: {len(body.encode())}\r\n\r\n{body}"
+
+          payload = (
+              frame({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+              + frame({"jsonrpc": "2.0", "id": 2, "method": "shutdown", "params": None})
+              + frame({"jsonrpc": "2.0", "method": "exit"})
+          )
+          result = subprocess.run(
+              ["/tmp/venv/bin/xl-lsp"], input=payload, text=True,
+              capture_output=True, timeout=10,
+          )
+          assert result.returncode == 0, result.stderr
+          assert '"id":1' in result.stdout and '"id":2' in result.stdout, result.stdout
+          print("xl-lsp initialize/shutdown smoke: PASS")
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: dist-${{ github.sha }}
