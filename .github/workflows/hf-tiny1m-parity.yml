@@ -24,7 +24,8 @@ jobs:
           cache: pip
       - name: Install XL and checkpoint dependencies
         run: |
-          python -m pip install -e ".[huggingface]"
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch
+          python -m pip install -e . numpy huggingface_hub safetensors sentencepiece transformers
       - name: Import the real checkpoint, tokenize and compare all logits
         run: |
           python examples/hf_tiny1m.py --prompt "Tom and Jerry are " --atol 0.003 --rtol 0.003
