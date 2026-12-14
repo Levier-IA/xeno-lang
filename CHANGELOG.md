@@ -1,0 +1,57 @@
+# Changelog
+
+All notable changes to XL (Xeno-AI Language) are recorded here.
+Format: [Keep a Changelog](https://keepachangelog.com/), versions follow
+[Semantic Versioning](https://semver.org/).
+
+## [1.0.0] - 2026-12-14
+
+First production release. Every feature below exists in the repository and is
+covered by the test suite (`python tests/test_xlc.py` and the library tests in
+`tests/`); measured performance lives in `docs/RESULTS_50.md` and the release
+notes `docs/RELEASE_v1.0.md`.
+
+### Language
+- Statically shaped tensors: flat, row-major arrays of any rank with
+  compile-time dimensions, slicing and prefix indexing (`docs/LANGUAGE.md`).
+- Scalars `f32 f64 i8..i64 u8..u64 usize bool str`, structs/records (nested,
+  array fields, `&T` pointers), array literals, `extern fn` FFI declarations.
+- Heap and strings: `alloc`/`free` with manual ownership, immutable `str`.
+- Shape generics: `fn f<S: usize>` monomorphizes over dimensions.
+- Modules: `import name` compiles several `.xl` files into one unit.
+- `@export` kernels plus a JSON manifest of their signatures.
+
+### Compiler and backends
+- `xlc.py` emits C99; SIMD codegen with `@align(64)` SoA layouts.
+- `xlc_gpu.py` emits CUDA and WGSL targets (compile-checked by
+  `tests/test_gpu_and_simd.py`; no GPU executes them in CI).
+- `xlc --version`, installable package (`pyproject.toml`, console script).
+
+### Libraries
+- `lib/xeno.xl`: bf16 and 9-bit block codec; Python binding `lib/xenopy.py`.
+- `lib/xpv4.xl`: exact top-k branch-and-bound retrieval; binding `lib/xpv4py.py`.
+- `lib/tensor.xl` and `lib/autodiff.xl`: tensor ops and reverse-mode AD.
+- `lib/spear.xl`: SuperSpear-derived primitives.
+- `libxl`: versioned public header `lib/xl.h` + static archive (`XL_VERSION_STRING "1.0.0"`).
+
+### Tooling and CI
+- 73-kernel benchmark (`bench/kernels.xl`, `bench/run_bench.py`) with parity,
+  provenance and variance reporting; `bench/verify_codex.py` checks the codex
+  claims.
+- GitHub Actions: `CI` (compiler/library tests, codex claims, bench smoke),
+  `XENO Synthetic Parity CI` (gcc/clang x portable-c99/avx2-fma matrix,
+  60 cases per configuration, parity logs uploaded as artifacts),
+  `XPv4 SIMD & Use-Case Benchmark`, and the Pages deployment.
+- Docs site (`docs/site.py`), examples (`examples/`).
+
+### Fixed (since 0.1)
+See `docs/goal/QUESTS.md` and `docs/goal/FIXES.md` for the verified list:
+checker soundness holes (array copy over-read, unsound `returns()`, scalar
+from array), internal exceptions leaking instead of diagnostics, hex literal
+with an `e` digit, duplicate declarations, keyword identifiers, and more.
+
+## [0.1.0] - 2026-12-10
+
+First public version: compiler, runtime, 73-kernel benchmark and docs.
+See `docs/RELEASE_v0.1.md` for the full description, the measured numbers and
+the known limits at that time.

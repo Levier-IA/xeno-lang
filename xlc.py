@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """xlc - the XL (Xeno-AI Language) compiler.
 
-XL v0.1: statically shaped tensors and records, C-like syntax, with a small
+XL v1.0: statically shaped tensors and records, C-like syntax, with a small
 manual heap (`alloc`/`free`) and immutable `str` values.
 Compiles a .xl module to C99 + emits a JSON manifest of @export functions.
 
 Usage:
-  python xlc.py module.xl -o module.c --manifest module.json
+  xlc module.xl -o module.c --manifest module.json
+  xlc --version
 """
 from __future__ import annotations
 
@@ -17,6 +18,9 @@ import re
 import sys
 from dataclasses import dataclass, field
 from typing import Any, Optional
+
+# Single source of truth for the release; pyproject reads it via attr.
+__version__ = "1.0.0"
 
 # --------------------------------------------------------------------------
 # Lexer
@@ -2636,6 +2640,10 @@ def load_modules(root: str, sources: dict[str, str]) -> Program:
         try:
             with open(path, "r", encoding="utf-8") as f:
                 src = f.read()
+        except UnicodeDecodeError as ex:
+            raise XLError(f"cannot decode {os.path.basename(path)} as UTF-8: {ex.reason} at byte {ex.start}",
+                          imp.line if imp else None, imp.col if imp else None,
+                          imp.file if imp else path) from None
         except FileNotFoundError:
             if imp is None:
                 raise
@@ -2686,12 +2694,13 @@ def render_error(ex: XLError, src: Optional[str],
             f"  {' ' * (col - 1)}^")
 
 
-def main(argv: list[str]) -> int:
+def main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="XL compiler")
+    ap.add_argument("--version", action="version", version=f"xlc {__version__}")
     ap.add_argument("input")
     ap.add_argument("-o", "--output", required=True)
     ap.add_argument("--manifest")
-    args = ap.parse_args(argv)
+    args = ap.parse_args(sys.argv[1:] if argv is None else argv)
     sources: dict[str, str] = {}
     try:
         prog = load_modules(args.input, sources)
@@ -2706,6 +2715,9 @@ def main(argv: list[str]) -> int:
         return 1
     except OSError as ex:
         print(f"xlc: error: {ex}", file=sys.stderr)
+        return 1
+    except RecursionError:
+        print("xlc: error: input is nested too deeply to compile", file=sys.stderr)
         return 1
     except Exception as ex:  # never leak a traceback on bad input
         print(f"xlc: internal error: {type(ex).__name__}: {ex}", file=sys.stderr)

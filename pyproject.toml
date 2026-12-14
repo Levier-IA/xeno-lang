@@ -1,0 +1,59 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "xl-lang"
+dynamic = ["version"]
+description = "XL (Xeno-AI Language): a statically shaped, AI-native language that compiles to C99"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE", "LICENSE-COMMERCIAL.md"]
+authors = [{ name = "bahira" }]
+keywords = ["compiler", "language", "tensor", "simd", "avx2", "c99", "ai"]
+classifiers = [
+  "Development Status :: 5 - Production/Stable",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Intended Audience :: Science/Research",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: C",
+  "Topic :: Software Development :: Compilers",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = []
+
+[project.optional-dependencies]
+# lib/xpv4py.py and lib/xenopy.py bind the XL libraries through numpy arrays.
+numpy = ["numpy"]
+build = ["build>=1.0"]
+
+[project.urls]
+Homepage = "https://bahira.github.io/xeno-lang/"
+Repository = "https://github.com/bahira/xeno-lang"
+Issues = "https://github.com/bahira/xeno-lang/issues"
+Changelog = "https://github.com/bahira/xeno-lang/blob/main/CHANGELOG.md"
+DOI = "https://doi.org/10.5281/zenodo.25120894"
+
+[project.scripts]
+xlc = "xlc:main"
+
+[tool.setuptools]
+py-modules = ["xlc", "xlc_gpu"]
+
+[tool.setuptools.dynamic]
+version = { attr = "xlc.__version__" }
+
+# The compiler reads no data files: it emits `#include "xl_runtime.h"` and
+# resolves `import` relative to the importing .xl file. These ship the runtime
+# header and the XL libraries so an installed toolchain is self-contained:
+#   gcc -I"$(python -c 'import sys;print(sys.prefix)')/share/xl/runtime" ...
+[tool.setuptools.data-files]
+"share/xl/runtime" = ["runtime/xl_runtime.h", "runtime/xl_v04.h"]
+"share/xl/lib" = ["lib/xl.h", "lib/xl.c", "lib/*.xl"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
