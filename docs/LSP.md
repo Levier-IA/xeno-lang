@@ -1,6 +1,6 @@
 # Editor support (LSP)
 
-`xl_lsp.py` is a Language Server Protocol server: editors get live
+`xl_lsp.py` is a Language Server Protocol server, also installed as the `xl-lsp` console command: editors get live
 diagnostics from the same parser and checker as a real build
 (`xlc.compile_source`). It speaks JSON-RPC over stdio, so it is
 editor-agnostic.
@@ -15,9 +15,9 @@ close).
 Without an extension, a `.vscode/settings.json` cannot start an LSP by
 itself; the two working options are:
 
-1. Install a generic LSP client extension (e.g. "LSP client" style
-   extensions) and point it at:
-   - command: `python`, args: `["xl_lsp.py"]`, working dir: the repo,
+1. Install the package with `pip install xl-lang`, then install a generic LSP
+   client extension (e.g. "LSP client" style extensions) and point it at:
+   - command: `xl-lsp`, args: `[]`, working dir: the project,
    - language id `xl`, file extension `.xl`.
 2. Or use the diagnostics in the terminal: `python xlc.py file.xl -o file.c`.
 
@@ -25,7 +25,7 @@ itself; the two working options are:
 
 ```lua
 vim.lsp.config("xl", {
-  cmd = { "python", "/path/to/xeno-lang/xl_lsp.py" },
+  cmd = { "xl-lsp" },
   filetypes = { "xl" },
   root_markers = { ".git" },
 })
