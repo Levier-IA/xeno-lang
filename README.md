@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 [![PyPI](https://img.shields.io/pypi/v/xl-lang.svg)](https://pypi.org/project/xl-lang/)
-[![C11](https://img.shields.io/badge/output-C11-lightgrey.svg)](#)
+[![C99](https://img.shields.io/badge/output-C99-lightgrey.svg)](#)
 [![kernels](https://img.shields.io/badge/benchmark-73%20kernels-brightgreen.svg)](bench/kernels.xl)
 [![parity](https://img.shields.io/badge/parity-73%2F73-brightgreen.svg)](docs/RESULTS_50.md)
 [![GPU](https://img.shields.io/badge/GPU-CUDA%20%2B%20WGSL-76b900.svg)](docs/v1.0/T4_GPU_RUN.md)
@@ -18,7 +18,7 @@
 A small, statically shaped, AI-native language that compiles to C99.
 XL makes tensor shapes part of the type system, exposes AI primitives as builtins, and lets one backend specialize the same source for scalar or AVX2+FMA targets (and for CUDA / WGSL through `xlc_gpu.py`).
 
-This is **v1.1**: a real compiler, a real runtime, a reproducible 73-kernel benchmark, and GPU codegen that has executed on a Tesla T4.
+This is **v1.2.0**: a real compiler, a real runtime, a reproducible 73-kernel benchmark, and CUDA / WGSL code generation. GPU execution measurements are documented separately with their hardware and verification limits.
 
 ## Quick start
 
