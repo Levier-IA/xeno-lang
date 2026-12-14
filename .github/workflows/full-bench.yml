@@ -1,0 +1,39 @@
+name: Full Kernel Benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      args:
+        description: 'run_bench.py arguments'
+        required: false
+        default: '--trials 15'
+
+jobs:
+  full-bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install numpy
+        run: pip install numpy
+      - name: Full benchmark
+        run: |
+          mkdir -p bench/build
+          python bench/run_bench.py ${{ inputs.args }} --report bench/build/full_results.md
+      - name: Publish summary
+        if: always()
+        run: |
+          if [ -f bench/build/full_results.md ]; then
+            cat bench/build/full_results.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: full-bench-report
+          path: bench/build/
+          if-no-files-found: warn
+          retention-days: 14
