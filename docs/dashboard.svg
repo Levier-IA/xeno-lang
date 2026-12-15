@@ -1,54 +1,54 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="520" viewBox="0 0 960 520" role="img" aria-label="XL benchmark dashboard">
 <rect x="1" y="1" width="958" height="518" rx="14" fill="#0d1117" stroke="#30363d"/>
-<text x="40" y="54" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="26" font-weight="700" fill="#e6edf3">XL - 73-kernel benchmark dashboard</text>
-<text x="40" y="80" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#8b949e">Intel i7-7660U (AVX2+FMA, 2C/4T) - gcc 15.2 MinGW - median of 5 batched runs, min across 3 rounds</text>
+<text x="40" y="54" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="26" font-weight="700" fill="#e6edf3">XL - 77-kernel benchmark dashboard</text>
+<text x="40" y="80" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#8b949e">GitHub Actions runner (x86_64 Linux, 4 vCPUs) - gcc 15.2.0 - median of 15 batched runs, min across 3 rounds</text>
 <rect x="40" y="100" width="210" height="74" rx="10" fill="#161b22" stroke="#30363d"/>
-<text x="56" y="144" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="28" font-weight="700" fill="#58a6ff">73</text>
+<text x="56" y="144" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="28" font-weight="700" fill="#58a6ff">77</text>
 <text x="56" y="164" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#8b949e">benchmark kernels</text>
 <rect x="260" y="100" width="210" height="74" rx="10" fill="#161b22" stroke="#30363d"/>
 <text x="276" y="144" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="28" font-weight="700" fill="#3fb950">0</text>
 <text x="276" y="164" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#8b949e">parity failures</text>
 <rect x="480" y="100" width="210" height="74" rx="10" fill="#161b22" stroke="#30363d"/>
-<text x="496" y="144" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="28" font-weight="700" fill="#58a6ff">59</text>
+<text x="496" y="144" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="28" font-weight="700" fill="#58a6ff">64</text>
 <text x="496" y="164" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#8b949e">compiler tests</text>
 <rect x="700" y="100" width="210" height="74" rx="10" fill="#161b22" stroke="#30363d"/>
 <text x="716" y="144" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="28" font-weight="700" fill="#3fb950">31/31</text>
 <text x="716" y="164" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#8b949e">codex checks</text>
 <rect x="40" y="184" width="210" height="74" rx="10" fill="#161b22" stroke="#30363d"/>
-<text x="56" y="228" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="28" font-weight="700" fill="#58a6ff">6.29x</text>
+<text x="56" y="228" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="28" font-weight="700" fill="#58a6ff">4.91x</text>
 <text x="56" y="248" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#8b949e">geomean vs C -O2</text>
 <rect x="260" y="184" width="210" height="74" rx="10" fill="#161b22" stroke="#30363d"/>
-<text x="276" y="228" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="28" font-weight="700" fill="#d29922">2.37x</text>
+<text x="276" y="228" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="28" font-weight="700" fill="#d29922">1.43x</text>
 <text x="276" y="248" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#8b949e">geomean vs C, same flags</text>
 <rect x="480" y="184" width="210" height="74" rx="10" fill="#161b22" stroke="#30363d"/>
-<text x="496" y="228" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="28" font-weight="700" fill="#d29922">2.33x</text>
+<text x="496" y="228" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="28" font-weight="700" fill="#d29922">1.43x</text>
 <text x="496" y="248" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#8b949e">geomean vs C++</text>
 <rect x="700" y="184" width="210" height="74" rx="10" fill="#161b22" stroke="#30363d"/>
-<text x="716" y="228" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="28" font-weight="700" fill="#d29922">5.65x</text>
+<text x="716" y="228" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="28" font-weight="700" fill="#d29922">5.01x</text>
 <text x="716" y="248" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#8b949e">geomean vs C native</text>
-<text x="220" y="334" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#c9d1d9">cross_entropy_f32</text>
+<text x="220" y="334" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#c9d1d9">dropout_f32</text>
 <rect x="236" y="323" width="520" height="15" rx="4" fill="#58a6ff"/>
-<text x="766" y="334" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">25.38x</text>
-<text x="220" y="356" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#c9d1d9">pareto_exp_f32</text>
-<rect x="236" y="345" width="513" height="15" rx="4" fill="#58a6ff"/>
-<text x="759" y="356" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">25.06x</text>
+<text x="766" y="334" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">50.81x</text>
+<text x="220" y="356" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#c9d1d9">rope_f32</text>
+<rect x="236" y="345" width="393" height="15" rx="4" fill="#58a6ff"/>
+<text x="639" y="356" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">38.39x</text>
 <text x="220" y="378" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#c9d1d9">gemm_f32</text>
-<rect x="236" y="367" width="470" height="15" rx="4" fill="#58a6ff"/>
-<text x="716" y="378" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">22.93x</text>
-<text x="220" y="400" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#c9d1d9">softmax_scaling_mid_f32</text>
-<rect x="236" y="389" width="464" height="15" rx="4" fill="#58a6ff"/>
-<text x="710" y="400" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">22.66x</text>
-<text x="220" y="422" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#c9d1d9">gemm_bias_relu_f32</text>
-<rect x="236" y="411" width="426" height="15" rx="4" fill="#58a6ff"/>
-<text x="672" y="422" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">20.77x</text>
-<text x="220" y="444" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#c9d1d9">attention_f32</text>
-<rect x="236" y="433" width="423" height="15" rx="4" fill="#58a6ff"/>
-<text x="669" y="444" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">20.64x</text>
-<text x="220" y="466" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#c9d1d9">softmax_scaling_large_f32</text>
-<rect x="236" y="455" width="344" height="15" rx="4" fill="#58a6ff"/>
-<text x="590" y="466" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">16.79x</text>
-<text x="220" y="488" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#c9d1d9">softmax_scaling_small_f32</text>
-<rect x="236" y="477" width="309" height="15" rx="4" fill="#58a6ff"/>
-<text x="555" y="488" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">15.07x</text>
-<text x="40" y="510" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#8b949e">Every number is from docs/RESULTS_50.md (python bench/run_bench.py). Median run-to-run spread 37% on this 2-core laptop - parity, not a single ratio, is the proof.</text>
+<rect x="236" y="367" width="196" height="15" rx="4" fill="#58a6ff"/>
+<text x="442" y="378" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">19.15x</text>
+<text x="220" y="400" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#c9d1d9">gemm_bias_relu_f32</text>
+<rect x="236" y="389" width="196" height="15" rx="4" fill="#58a6ff"/>
+<text x="442" y="400" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">19.15x</text>
+<text x="220" y="422" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#c9d1d9">attention_f32</text>
+<rect x="236" y="411" width="181" height="15" rx="4" fill="#58a6ff"/>
+<text x="427" y="422" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">17.67x</text>
+<text x="220" y="444" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#c9d1d9">rope_backward_f32</text>
+<rect x="236" y="433" width="174" height="15" rx="4" fill="#58a6ff"/>
+<text x="420" y="444" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">16.97x</text>
+<text x="220" y="466" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#c9d1d9">qk_dot_f32</text>
+<rect x="236" y="455" width="147" height="15" rx="4" fill="#58a6ff"/>
+<text x="393" y="466" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">14.38x</text>
+<text x="220" y="488" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#c9d1d9">layernorm_f32</text>
+<rect x="236" y="477" width="141" height="15" rx="4" fill="#58a6ff"/>
+<text x="387" y="488" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">13.80x</text>
+<text x="40" y="510" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#8b949e">Every number is from docs/RESULTS_50.md (python bench/run_bench.py). Median run-to-run spread 0% on the GitHub runner - parity, not a single ratio, is the proof.</text>
 </svg>

@@ -2,13 +2,13 @@
 
 [![CI](https://github.com/bahira/xeno-lang/actions/workflows/ci.yml/badge.svg)](https://github.com/bahira/xeno-lang/actions/workflows/ci.yml)
 [![DOI](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.25120894-blue.svg)](https://doi.org/10.5281/zenodo.25120894)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/bahira/xeno-lang/blob/main/LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 [![PyPI](https://img.shields.io/pypi/v/xl-lang.svg)](https://pypi.org/project/xl-lang/)
 [![C99](https://img.shields.io/badge/output-C99-lightgrey.svg)](#)
-[![kernels](https://img.shields.io/badge/benchmark-77%20kernels-brightgreen.svg)](bench/kernels.xl)
-[![parity](https://img.shields.io/badge/parity-77%2F77-brightgreen.svg)](docs/RESULTS_50.md)
-[![GPU](https://img.shields.io/badge/GPU-CUDA%20%2B%20WGSL-76b900.svg)](docs/v1.0/T4_GPU_RUN.md)
+[![kernels](https://img.shields.io/badge/benchmark-77%20kernels-brightgreen.svg)](https://github.com/bahira/xeno-lang/blob/main/bench/kernels.xl)
+[![parity](https://img.shields.io/badge/parity-77%2F77-brightgreen.svg)](https://github.com/bahira/xeno-lang/blob/main/docs/RESULTS_50.md)
+[![GPU](https://img.shields.io/badge/GPU-CUDA%20%2B%20WGSL-76b900.svg)](https://github.com/bahira/xeno-lang/blob/main/docs/v1.0/T4_GPU_RUN.md)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-Sponsor-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/bahira)
 
 <p align="center">
@@ -36,7 +36,7 @@ XL can import the pinned `shibatch/tiny1m` Llama-family checkpoint, use its
 SentencePiece tokenizer and compare the complete 512-logit output against
 Transformers/PyTorch. The verified run achieved a maximum absolute error of
 `6.91414e-06` and cosine similarity of `0.999999940`.
-See [the integration guide](docs/HF_TINY1M.md) and
+See [the integration guide](https://github.com/bahira/xeno-lang/blob/main/docs/HF_TINY1M.md) and
 [the passing parity workflow](https://github.com/bahira/xeno-lang/actions/runs/49421123055).
 Install the optional stack with `python -m pip install -e '.[huggingface]'`.
 
@@ -64,7 +64,7 @@ Every number below comes from the latest full run (`docs/RESULTS_50.md`, regener
 
 The run behind these numbers comes from a GitHub Actions runner (x86_64 Linux, 4 vCPUs, gcc 15.2), not a workstation: the report records the machine in its provenance header, and ratios are machine-dependent. The asm subset is 3 kernels: treat its ratio as indicative, not a claim.
 
-See [`docs/RESULTS_50.md`](docs/RESULTS_50.md), [`docs/XPv4_CONTEXT.md`](docs/XPv4_CONTEXT.md), and the [Interactive Showcase](https://bahira.github.io/xeno-lang/) for full leaderboards, XPv4 retrieval benchmarks, and reproducibility instructions.
+See [`docs/RESULTS_50.md`](https://github.com/bahira/xeno-lang/blob/main/docs/RESULTS_50.md), [`docs/XPv4_CONTEXT.md`](https://github.com/bahira/xeno-lang/blob/main/docs/XPv4_CONTEXT.md), and the [Interactive Showcase](https://bahira.github.io/xeno-lang/) for full leaderboards, XPv4 retrieval benchmarks, and reproducibility instructions.
 
 ## Showcase
 
@@ -82,7 +82,7 @@ The XENO codec - 8 weights per block, one shared exponent, 9 bits per weight ins
 
 ### Kernel benchmarks
 
-Three kernels every AI stack runs, with charts generated from the measured table ([`docs/showcase/`](docs/showcase/README.md)):
+Three kernels every AI stack runs, with charts generated from the measured table ([`docs/showcase/`](https://github.com/bahira/xeno-lang/blob/main/docs/showcase/README.md)):
 
 | Kernel | XL | C `-O2` | XL vs `-O2` | XL vs C at the same flags |
 |---|---:|---:|---:|---:|
@@ -96,7 +96,7 @@ Three kernels every AI stack runs, with charts generated from the measured table
 
 ![softmax_f32: XL vs the C baselines](https://raw.githubusercontent.com/bahira/xeno-lang/main/docs/showcase/softmax_f32.png)
 
-Full write-up with the per-build tables and the honest caveats: [`docs/showcase/README.md`](docs/showcase/README.md).
+Full write-up with the per-build tables and the honest caveats: [`docs/showcase/README.md`](https://github.com/bahira/xeno-lang/blob/main/docs/showcase/README.md).
 
 ## GPU: CUDA and WGSL backends
 
@@ -114,17 +114,17 @@ Measured on a Tesla T4 (sm_75, 40 SMs), same XL source compiled to CUDA and to C
 | elementwise 128 and 65536 elements | max diff **2.4e-07** and **4.8e-07** |
 | elementwise 65536, GPU vs CPU time | **118x - 122x** faster on the T4 |
 
-The generated CUDA is compiled by the real `nvcc` in CI ([`docs/v1.0/GPU_CI.md`](docs/v1.0/GPU_CI.md)); execution, limits and caveats: [`docs/v1.0/GPU.md`](docs/v1.0/GPU.md), [`docs/v1.0/T4_GPU_RUN.md`](docs/v1.0/T4_GPU_RUN.md).
+The generated CUDA is compiled by the real `nvcc` in CI ([`docs/v1.0/GPU_CI.md`](https://github.com/bahira/xeno-lang/blob/main/docs/v1.0/GPU_CI.md)); execution, limits and caveats: [`docs/v1.0/GPU.md`](https://github.com/bahira/xeno-lang/blob/main/docs/v1.0/GPU.md), [`docs/v1.0/T4_GPU_RUN.md`](https://github.com/bahira/xeno-lang/blob/main/docs/v1.0/T4_GPU_RUN.md).
 
-The generated WGSL has a runnable WebGPU demo in `tools/webgpu_demo.html` (bind groups, dispatch, readback, checked against a CPU reference; open it in a WebGPU browser - it prints `ALL PASS`). Its XL source is `tools/webgpu_demo.xl`. The same kernels compiled to C and to WGSL, benchmarked CPU vs GPU at three sizes, are in `tools/webgpu_bench.html` (`python tools/webgpu_sweep.py`; numbers and caveats in [`docs/VERIFIED.md`](docs/VERIFIED.md) §9): on this laptop's iGPU the elementwise kernel converges to CPU parity as N grows (2.9x slower at 64K, 1.3x at 1M), while the reduction stays 23-37x behind because the WGSL reduction spans a single workgroup - a backend limit (cross-workgroup reduction, #38), not the hardware.
+The generated WGSL has a runnable WebGPU demo in `tools/webgpu_demo.html` (bind groups, dispatch, readback, checked against a CPU reference; open it in a WebGPU browser - it prints `ALL PASS`). Its XL source is `tools/webgpu_demo.xl`. The same kernels compiled to C and to WGSL, benchmarked CPU vs GPU at three sizes, are in `tools/webgpu_bench.html` (`python tools/webgpu_sweep.py`; numbers and caveats in [`docs/VERIFIED.md`](https://github.com/bahira/xeno-lang/blob/main/docs/VERIFIED.md) §9): on this laptop's iGPU the elementwise kernel converges to CPU parity as N grows (2.9x slower at 64K, 1.3x at 1M), while the reduction stays 23-37x behind because the WGSL reduction spans a single workgroup - a backend limit (cross-workgroup reduction, #38), not the hardware.
 
 ## Language and libraries
 
-- [`docs/LANGUAGE.md`](docs/LANGUAGE.md): the reference - static shapes, structs, heap and strings, shape generics, modules, SIMD codegen, GPU codegen.
-- [`docs/API.md`](docs/API.md): every function of every library, with real signatures.
+- [`docs/LANGUAGE.md`](https://github.com/bahira/xeno-lang/blob/main/docs/LANGUAGE.md): the reference - static shapes, structs, heap and strings, shape generics, modules, SIMD codegen, GPU codegen.
+- [`docs/API.md`](https://github.com/bahira/xeno-lang/blob/main/docs/API.md): every function of every library, with real signatures.
 - `lib/xeno.xl` (XENO codec, binding `lib/xenopy.py`), `lib/xpv4.xl` (exact top-k retrieval, binding `lib/xpv4py.py`), `lib/tensor.xl`, `lib/autodiff.xl`, `lib/spear.xl`, and `libxl` (`lib/xl.h` + `libxl.a`).
-- [`examples/`](examples/README.md): runnable programs (`python examples/build.py hello`), including a two-layer decoder-only Transformer with learned positions and incremental K/V-cache decoding. Both full prefill and cached decode are checked against an independent NumPy reference; see [`docs/INFERENCE.md`](docs/INFERENCE.md).
-- [`docs/codegraph/`](docs/codegraph/README.md): definitions, call edges and the C runtime surface of the compiler.
+- [`examples/`](https://github.com/bahira/xeno-lang/blob/main/examples/README.md): runnable programs (`python examples/build.py hello`), including a two-layer decoder-only Transformer with learned positions and incremental K/V-cache decoding. Both full prefill and cached decode are checked against an independent NumPy reference; see [`docs/INFERENCE.md`](https://github.com/bahira/xeno-lang/blob/main/docs/INFERENCE.md).
+- [`docs/codegraph/`](https://github.com/bahira/xeno-lang/blob/main/docs/codegraph/README.md): definitions, call edges and the C runtime surface of the compiler.
 
 ## Otherwise applied
 

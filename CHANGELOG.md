@@ -4,6 +4,12 @@ All notable changes to XL (Xeno-AI Language) are recorded here.
 Format: [Keep a Changelog](https://keepachangelog.com/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+- `docs/dashboard.svg` was stale (73 kernels, 59 compiler tests, 6.29x/2.37x/2.33x/5.65x vs -O2/same-flags/C++/native, the 2-core laptop, 37% spread). Regenerated from `docs/RESULTS_50.md` and the current test run: 77 kernels, 64 compiler tests, 4.91x/1.43x/1.43x/5.01x, the GitHub runner, 0% spread.
+- Every relative link in README.md (LICENSE, bench/kernels.xl, docs/*.md, examples/README.md) is now an absolute `github.com/bahira/xeno-lang/blob/main/...` URL: PyPI drops relative targets, so those links were dead on the project page. All 15 targets checked with HTTP 200.
+
 ## [1.4.1] - 2026-12-15
 
 ### Fixed
