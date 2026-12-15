@@ -1,0 +1,51 @@
+import tensor
+
+const IN: usize = 4
+const H: usize = 16
+const STEPS: usize = 50
+const LR: f32 = 0.01
+
+// The Adam step of examples/train_mlp.xl, verbatim (same math as SpearVM's Adam).
+fn adam(p: &Tensor, g: &Tensor, m: &Tensor, v: &Tensor, t: usize) -> void {
+  let bc1: f32 = 1.0
+  let bc2: f32 = 1.0
+  for q in 0..t {
+    bc1 = bc1 * 0.9
+    bc2 = bc2 * 0.999
+  }
+  bc1 = 1.0 - bc1
+  bc2 = 1.0 - bc2
+  for i in 0..(p.rows * p.cols) {
+    m.data[i] = 0.9 * m.data[i] + 0.1 * g.data[i]
+    v.data[i] = 0.999 * v.data[i] + 0.001 * g.data[i] * g.data[i]
+    let mh: f32 = m.data[i] / bc1
+    let vh: f32 = v.data[i] / bc2
+    p.data[i] = p.data[i] - LR * mh / (sqrt(vh) + 0.00000001)
+  }
+}
+
+@export
+fn run() -> void {
+  let p: Tensor
+  tensor_init(&p, IN, H)
+  let tgt: Tensor
+  tensor_init(&tgt, IN, H)
+  let g: Tensor
+  tensor_init(&g, IN, H)
+  let m: Tensor
+  tensor_init(&m, IN, H)
+  let v: Tensor
+  tensor_init(&v, IN, H)
+  for i in 0..(IN * H) {
+    p.data[i] = 0.5 - f32(i % 5) * 0.1
+    tgt.data[i] = 0.07 * f32(i % 3) + 0.013
+  }
+  // ONE fixed gradient stream: the same g is fed to every step, so the two
+  // implementations run the identical arithmetic (no feedback, no chaos) and
+  // the comparison isolates the Adam update rule itself.
+  for i in 0..(IN * H) { g.data[i] = 2.0 * (p.data[i] - tgt.data[i]) }
+  for step in 0..STEPS {
+    adam(&p, &g, &m, &v, step + 1)
+    for i in 0..(IN * H) { print(p.data[i]); newline() }
+  }
+}

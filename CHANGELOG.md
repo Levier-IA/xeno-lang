@@ -7,6 +7,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versions follow
 ## Unreleased
 
 ### Added
+- `tools/cross_adam.{xl,py}`: the Adam step of `examples/train_mlp.xl` cross-checked against SpearVM's `spur_math.nn.Adam` (itself equivalent to `torch.optim.Adam`) on the same fixed gradient stream. Max abs diff after 50 steps: 3.28e-06 (f32 on both sides). Recorded in `docs/VERIFIED.md` §10; not in CI (needs an external checkout).
 - `examples/train_mlp.xl` (+ `tests/test_train.py`): a 2-layer MLP (`[8,4] -> [4,16] -> relu -> [16,1]`) trained end to end on the autodiff tape with Adam written in XL. Loss 4.61 -> 1.55 in 2000 steps. The test fails if training does not at least halve the loss, so a forward that runs but does not learn is caught.
 
 ### Fixed

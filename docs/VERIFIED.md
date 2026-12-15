@@ -348,6 +348,33 @@ Reading:
 - Workgroup sizes are 64; the GPU results were checked against a JS reference
   (`same(got, want, 1e-5)`) before being timed.
 
+## 10. Adam cross-check against SpearVM (2026-12-15)
+
+`tools/cross_adam.py` runs the Adam step of `examples/train_mlp.xl` (written in XL)
+and SpearVM's `spur_math.nn.Adam` (C/numpy, documented as equivalent to
+`torch.optim.Adam`) on the same fixed gradient stream - 4x16 parameters, 50
+steps, lr 0.01, b1 0.9, b2 0.999, eps 1e-8 - and compares the parameter
+trajectories element by element. The gradient is computed once from the initial
+point: with a gradient that depends on the evolving parameters the two runs
+diverge chaotically (Adam turns any near-zero gradient into a full step), which
+measures nothing.
+
+SpearVM checkout: `gh repo clone bahira/SpearVM`, native kernels built with
+`gcc -O3 -mavx2 -mfma -fopenmp -shared -static -o spur_math/spur_kernels.dll
+src/spur_kernels.c`, then `set SPEARVM=<path>; python tools/cross_adam.py`:
+
+| step | max abs diff |
+|---:|---:|
+| 1 | 7.44e-08 |
+| 5 | 5.22e-07 |
+| 10 | 9.38e-07 |
+| 25 | 1.89e-06 |
+| 50 | 3.28e-06 |
+
+Both sides are f32 and use algebraically equivalent but differently rounded
+forms of the bias correction, so the diff grows with the step count and stays at
+f32 rounding level. Not part of CI: it needs an external checkout.
+
 ## Verdicts
 
 | Element | Verdict |
