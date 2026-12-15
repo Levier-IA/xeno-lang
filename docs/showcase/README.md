@@ -6,14 +6,14 @@ build computes the same thing as the C reference:
 
 | # | Kernel | Shape | XL | C `-O2` | C same flags | XL vs `-O2` | XL vs same flags |
 |---|---|---|---:|---:|---:|---:|---:|
-| 1 | [`attention_f32`](#1-attention) | Q/K/V/O `f32[4][128][64]` | **725.2 us** | 17.17 ms | 13.56 ms | **23.67x** | **18.69x** |
-| 2 | [`gemm_f32`](#2-gemm) | `C[128][128] = A[128][128] x B[128][128]` | **180.4 us** | 4.42 ms | 4.36 ms | **24.49x** | **24.17x** |
-| 3 | [`softmax_f32`](#3-softmax) | `[256][128]`, row-wise stable | **54.1 us** | 451.6 us | 371.4 us | **8.34x** | **6.86x** |
+| 1 | [`attention_f32`](#1-attention) | Q/K/V/O `f32[4][128][64]` | **270.7 us** | 4.78 ms | 3.72 ms | **17.67x** | **13.74x** |
+| 2 | [`gemm_f32`](#2-gemm) | `C[128][128] = A[128][128] x B[128][128]` | **90.8 us** | 1.74 ms | 1.74 ms | **19.15x** | **19.16x** |
+| 3 | [`softmax_f32`](#3-softmax) | `[256][128]`, row-wise stable | **20.4 us** | 138.5 us | 18.1 us | **6.77x** | **0.88x** |
 
-Every number is copied from `docs/RESULTS_50.md` (full run of 2026-12-15,
-i7-7660U, 2C/4T, gcc 15.2 MinGW, median of 15 trials, min across 3 rounds).
-The charts are generated from that same table by `python bench/showcase_charts.py`
-- no number is handwritten.
+Every number is copied from `docs/RESULTS_50.md` (full run of 2026-12-15 on a
+GitHub Actions runner: x86_64 Linux, 4 vCPUs, gcc 15.2.0, median of 15 trials,
+min across 3 rounds). The charts are generated from that same table by
+`python bench/showcase_charts.py` - no number is handwritten.
 
 ## 1. Attention
 
@@ -24,13 +24,13 @@ whole kernel is a score pass, a stable softmax, and a value accumulation.
 
 | Build | Time | Relative to XL |
 |---|---:|---:|
-| XL | 725.2 us | 1.00x |
-| C `-O2` | 17.17 ms | 23.67x slower |
-| C, same flags as XL | 13.56 ms | 18.69x slower |
-| C++ (g++, same source) | 13.72 ms | 18.92x slower |
-| C `-march=native -ffast-math` | 23.40 ms | 32.27x slower |
+| XL | 270.7 us | 1.00x |
+| C `-O2` | 4.78 ms | 17.67x slower |
+| C, same flags as XL | 3.72 ms | 13.74x slower |
+| C++ (g++, same source) | 3.72 ms | 13.75x slower |
+| C `-march=native -ffast-math` | 4.80 ms | 17.72x slower |
 
-Parity PASS, max rel err 1.72e-03, median run-to-run spread 3%.
+Parity PASS, max rel err 1.72e-03, median run-to-run spread 1%.
 
 ## 2. GEMM
 
@@ -42,14 +42,13 @@ contiguous dot product the backend can vectorize.
 
 | Build | Time | Relative to XL |
 |---|---:|---:|
-| XL | 180.4 us | 1.00x |
-| C `-O2` | 4.42 ms | 24.49x slower |
-| C, same flags as XL | 4.36 ms | 24.17x slower |
-| C++ (g++, same source) | 4.12 ms | 22.85x slower |
-| C `-march=native -ffast-math` | 5.70 ms | 31.58x slower |
+| XL | 90.8 us | 1.00x |
+| C `-O2` | 1.74 ms | 19.15x slower |
+| C, same flags as XL | 1.74 ms | 19.16x slower |
+| C++ (g++, same source) | 1.74 ms | 19.16x slower |
+| C `-march=native -ffast-math` | 1.66 ms | 18.32x slower |
 
-Parity PASS, max rel err 7.67e-04, median spread **8%** - the largest of
-the three.
+Parity PASS, max rel err 7.67e-04, median spread 0%.
 
 ## 3. Softmax
 
@@ -60,13 +59,13 @@ rows of 128.
 
 | Build | Time | Relative to XL |
 |---|---:|---:|
-| XL | 54.1 us | 1.00x |
-| C `-O2` | 451.6 us | 8.34x slower |
-| C, same flags as XL | 371.4 us | 6.86x slower |
-| C++ (g++, same source) | 390.3 us | 7.21x slower |
-| C `-march=native -ffast-math` | 611.8 us | 11.30x slower |
+| XL | 20.4 us | 1.00x |
+| C `-O2` | 138.5 us | 6.77x slower |
+| C, same flags as XL | 18.1 us | **0.88x - XL is slower here** |
+| C++ (g++, same source) | 18.1 us | **0.89x - XL is slower here** |
+| C `-march=native -ffast-math` | 157.1 us | 7.68x slower |
 
-Parity PASS, max rel err 5.97e-07, median spread 5%.
+Parity PASS, max rel err 5.97e-07, median spread 0%.
 
 ## Why it wins
 
@@ -78,10 +77,10 @@ cannot see the shapes and it is not written to vectorize the same way.
 
 ## Honest reading
 
-- The spread is real on a 2-core laptop (3% to 8% median run-to-run for
-  these three, 7% overall). The ordering XL < C held on every run of this
-  table, but a single ratio is noisy; parity and the 77-kernel aggregate are
-  the proof.
+- The run comes from a GitHub Actions runner (0-1% median spread for these
+  three), so the ratios are clean for that machine but still machine-dependent:
+  on this runner softmax at equal flags is a loss (0.88x), and that is shown
+  rather than hidden. The ordering XL < C `-O2` holds for all three.
 - These are kernels that fit in L2, not a model end-to-end.
 - The full 77-kernel table, including the kernels where XL loses, is
   `docs/RESULTS_50.md`.

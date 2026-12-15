@@ -4,20 +4,20 @@
 <text x="40" y="78" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#8b949e">Numerically stable softmax - the core of every sampler and attention</text>
 <text x="40" y="100" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#8b949e">lower is better - log scale - median of 15 trials, min across 3 rounds - i7-7660U, gcc 15.2</text>
 <text x="290" y="152" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#e6edf3">XL (this language)</text>
-<rect x="300" y="140" width="6" height="18" rx="4" fill="#58a6ff"/>
-<text x="316" y="154" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">54.1 us</text>
+<rect x="300" y="140" width="29" height="18" rx="4" fill="#58a6ff"/>
+<text x="339" y="154" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">20.4 us</text>
 <text x="290" y="216" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#8b949e">C -O2</text>
-<rect x="300" y="204" width="454" height="18" rx="4" fill="#8b949e"/>
-<text x="764" y="218" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">451.6 us</text>
+<rect x="300" y="204" width="489" height="18" rx="4" fill="#8b949e"/>
+<text x="799" y="218" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">138.5 us</text>
 <text x="290" y="280" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#8b949e">C equal flags</text>
-<rect x="300" y="268" width="412" height="18" rx="4" fill="#8b949e"/>
-<text x="722" y="282" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">371.4 us</text>
+<rect x="300" y="268" width="6" height="18" rx="4" fill="#8b949e"/>
+<text x="316" y="282" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">18.1 us</text>
 <text x="290" y="344" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#8b949e">C++</text>
-<rect x="300" y="332" width="423" height="18" rx="4" fill="#8b949e"/>
-<text x="733" y="346" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">390.3 us</text>
+<rect x="300" y="332" width="6" height="18" rx="4" fill="#8b949e"/>
+<text x="316" y="346" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">18.1 us</text>
 <text x="290" y="408" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#8b949e">C native</text>
 <rect x="300" y="396" width="520" height="18" rx="4" fill="#8b949e"/>
-<text x="830" y="410" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">611.8 us</text>
-<text x="40" y="478" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#3fb950">XL is 8.34x faster than C -O2 and 6.86x faster than C at the same flags</text>
-<text x="40" y="502" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#8b949e">parity PASS - special values PASS - median run-to-run spread 5% - every number from docs/RESULTS_50.md</text>
+<text x="830" y="410" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">157.1 us</text>
+<text x="40" y="478" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#3fb950">XL is 6.77x faster than C -O2 and 0.88x faster than C at the same flags</text>
+<text x="40" y="502" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#8b949e">parity PASS - special values PASS - median run-to-run spread 0% - every number from docs/RESULTS_50.md</text>
 </svg>

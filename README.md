@@ -55,14 +55,14 @@ Every number below comes from the latest full run (`docs/RESULTS_50.md`, regener
 | Parity failures (XL vs the C reference) | **0** |
 | Special-value parity failures | **0** (over 49 float kernels) |
 | Compiler tests | **64**, all green |
-| Speedup vs C `-O2` (geomean) | **5.45x** (74/77 win) |
-| Speedup vs C at the *same* flags (geomean) | **2.04x** (64/77 win) |
-| Speedup vs C++ (same source, g++) (geomean) | **2.25x** (66/77 win) |
-| Speedup vs hand-written AVX2 asm (3-kernel subset) | **1.09x** (2/3) |
-| Speedup vs C native control (geomean) | **6.70x** (77/77 win) |
-| Median run-to-run spread | **7%** on this 2-core laptop |
+| Speedup vs C `-O2` (geomean) | **4.91x** (72/77 win) |
+| Speedup vs C at the *same* flags (geomean) | **1.43x** (39/77 win) |
+| Speedup vs C++ (same source, g++) (geomean) | **1.43x** (43/77 win) |
+| Speedup vs hand-written AVX2 asm (3-kernel subset) | **1.01x** (2/3) |
+| Speedup vs C native control (geomean) | **5.01x** (75/77 win) |
+| Median run-to-run spread | **0%** on the GitHub runner (3 rounds) |
 
-The asm subset is 3 kernels on a machine where the spread still moves between runs: treat its ratio as indicative, not a claim.
+The run behind these numbers comes from a GitHub Actions runner (x86_64 Linux, 4 vCPUs, gcc 15.2), not a workstation: the report records the machine in its provenance header, and ratios are machine-dependent. The asm subset is 3 kernels: treat its ratio as indicative, not a claim.
 
 See [`docs/RESULTS_50.md`](docs/RESULTS_50.md), [`docs/XPv4_CONTEXT.md`](docs/XPv4_CONTEXT.md), and the [Interactive Showcase](https://bahira.github.io/xeno-lang/) for full leaderboards, XPv4 retrieval benchmarks, and reproducibility instructions.
 
@@ -86,9 +86,9 @@ Three kernels every AI stack runs, with charts generated from the measured table
 
 | Kernel | XL | C `-O2` | XL vs `-O2` | XL vs C at the same flags |
 |---|---:|---:|---:|---:|
-| `attention_f32` (4 heads x 128 keys x 64 dims) | **725.2 us** | 17.17 ms | **23.67x** | **18.69x** |
-| `gemm_f32` (128x128 x 128x128) | **180.4 us** | 4.42 ms | **24.49x** | **24.17x** |
-| `softmax_f32` (256 rows x 128) | **54.1 us** | 451.6 us | **8.34x** | **6.86x** |
+| `attention_f32` (4 heads x 128 keys x 64 dims) | **270.7 us** | 4.78 ms | **17.67x** | **13.74x** |
+| `gemm_f32` (128x128 x 128x128) | **90.8 us** | 1.74 ms | **19.15x** | **19.16x** |
+| `softmax_f32` (256 rows x 128) | **20.4 us** | 138.5 us | **6.77x** | **0.88x** |
 
 ![attention_f32: XL vs the C baselines](https://raw.githubusercontent.com/bahira/xeno-lang/main/docs/showcase/attention_f32.png)
 
