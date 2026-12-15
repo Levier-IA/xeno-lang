@@ -417,9 +417,12 @@ length that is not a multiple of the lane count stays exact. Notes:
 ### GPU codegen (`xlc_gpu.py`, targets `wgsl` and `cuda`)
 
 `python xlc_gpu.py module.xl --target wgsl|cuda -o module.wgsl|module.cu`
-emits the `@export` kernels of a module as GPU kernels. An `@export` kernel is
-mapped in parallel only when every top-level `for` loop can be proven
-independent and nothing outside those loops writes memory:
+emits the `@export` kernels of a module as GPU kernels. With `--host`
+(`--target cuda` only), it also emits an `xl_launch_<kernel>` host wrapper per
+kernel (allocate, copy in, launch, synchronize, copy back, free; `0` on
+success). An `@export` kernel is mapped in parallel only when every top-level
+`for` loop can be proven independent and nothing outside those loops writes
+memory:
 
 - elementwise loop (writes indexed by the loop variable, no cross-iteration
   read of what it writes): emitted as a grid-stride loop
