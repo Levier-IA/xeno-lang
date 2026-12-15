@@ -58,15 +58,35 @@ int main(void) {
     assert(fabsf(xl_smootherstep(0.5f) - 0.5f) < 1e-6f);
     assert(xl_lorentz(0.0f) == 1.0f);
 
-    /* fast exp stays close to libm on the documented range */
+    /* fast exp/log/erf and vectorized SPEAR primitives stay close to libm */
     for (float x = -8.0f; x <= 8.0f; x += 0.25f) {
         float a = xl_exp_fast(x), b = expf(x);
         assert(fabsf(a - b) <= 1e-6f * fabsf(b) + 1e-8f);
+        float ea = xl_erf_fast(x), eb = erff(x);
+        assert(fabsf(ea - eb) <= 2e-6f);
+        assert(fabsf(xl_normcdf(x) - 0.5f * (1.0f + erff(x * 0.7071067811865476f))) <= 2e-6f);
+    }
+    for (float x = 1e-4f; x <= 1024.0f; x *= 1.37f) {
+        float a = xl_log_fast(x), b = logf(x);
+        assert(fabsf(a - b) <= 2e-6f * fabsf(b) + 2e-6f);
     }
     for (float x = -6.0f; x <= 6.0f; x += 0.25f) {
+        float sp_ref = logf(1.0f + expf(x));
+        float mish_ref = x * tanhf(sp_ref);
         assert(fabsf(xl_tanh_fast(x) - tanhf(x)) <= 1e-6f);
         assert(fabsf(xl_sigmoid_fast(x) - xl_sigmoid_f(x)) <= 1e-6f);
         assert(fabsf(xl_silu_fast(x) - x / (1.0f + expf(-x))) <= 1e-6f);
+        assert(fabsf(xl_softplus(x) - sp_ref) <= 2e-6f);
+        assert(fabsf(xl_mish(x) - mish_ref) <= 3e-6f);
+        assert(fabsf(xl_swiglu(x, 1.5f) - 1.5f * (x / (1.0f + expf(-x)))) <= 2e-6f);
+        assert(isfinite(xl_spear_fast_silu(x)));
+        assert(isfinite(xl_spear_fast_gelu(x)));
+        assert(isfinite(xl_spear_fast_sigmoid(x)));
+        assert(isfinite(xl_spear_fast_tanh(x)));
+        assert(isfinite(xl_spear_fast_softplus(x)));
+        assert(isfinite(xl_spear_fast_mish(x)));
+        assert(isfinite(xl_spear_fast_normcdf(x)));
+        assert(isfinite(xl_spear_fast_swiglu(x, 1.5f)));
     }
 
     /* ---- tensor data movement ---- */

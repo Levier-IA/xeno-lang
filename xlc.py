@@ -815,11 +815,17 @@ MATH2 = {"pow", "fmin", "fmax", "atan2", "copysign"}
 MATH3 = {"fma", "clamp"}
 SPEAR1 = {"softplus", "mish", "normcdf", "huber", "smoothstep", "smootherstep", "lorentz"}
 SPEAR2 = {"swiglu"}
-FAST1 = {"exp_fast", "tanh_fast", "silu_fast", "gelu_fast", "sigmoid_fast"}
+FAST1 = {
+    "exp_fast", "tanh_fast", "silu_fast", "gelu_fast", "sigmoid_fast",
+    "log_fast", "erf_fast", "softplus_fast", "mish_fast", "normcdf_fast",
+    "spear_fast_silu", "spear_fast_gelu", "spear_fast_sigmoid",
+    "spear_fast_tanh", "spear_fast_softplus", "spear_fast_mish", "spear_fast_normcdf",
+}
+FAST2 = {"swiglu_fast", "spear_fast_swiglu"}
 STR_FNS = {"str_len", "str_eq", "str_cmp", "str_concat", "str_free"}
 HEAP_FNS = {"alloc", "free"}
 # Names a user function cannot take: they would collide with runtime symbols.
-RESERVED_FNS = MATH1 | MATH2 | MATH3 | SPEAR1 | SPEAR2 | FAST1 | STR_FNS | HEAP_FNS | {
+RESERVED_FNS = MATH1 | MATH2 | MATH3 | SPEAR1 | SPEAR2 | FAST1 | FAST2 | STR_FNS | HEAP_FNS | {
     "min", "max", "select", "bits_f32", "from_bits_f32", "lcg_next", "popcount",
     "print", "newline",
 }
@@ -1535,18 +1541,18 @@ class Checker:
                             "restrict parameters but the same array is passed "
                             "for both")
             return ret
-        if e.name in MATH1 or e.name in MATH2 or e.name in MATH3 or e.name in SPEAR1 or e.name in SPEAR2 or e.name in FAST1:
+        if e.name in MATH1 or e.name in MATH2 or e.name in MATH3 or e.name in SPEAR1 or e.name in SPEAR2 or e.name in FAST1 or e.name in FAST2:
             for a in e.args:
                 at = self.infer(a, env)
                 if at.is_array or at.ptr or at.base in self.structs or is_str(at):
                     raise XLError(f"{e.name}: expected a numeric scalar, got {at}")
-            if e.name in FAST1:
+            if e.name in FAST1 or e.name in FAST2:
                 for a in e.args:
                     if a.ty and a.ty.base == "f64":
                         raise XLError(
                             f"{e.name}: f64 is not supported by this f32-only "
                             "primitive, cast the argument to f32")
-            if e.name in SPEAR2:
+            if e.name in SPEAR2 or e.name in FAST2:
                 want = 2
             elif e.name in SPEAR1 or e.name in FAST1:
                 want = 1
@@ -2665,7 +2671,7 @@ class Codegen:
             return f"fma{suff}({', '.join(args)})"
         if n in SPEAR1 or n in SPEAR2:
             return f"xl_{n}{'_d' if f64 else ''}({', '.join(args)})"
-        if n in FAST1:
+        if n in FAST1 or n in FAST2:
             return f"xl_{n}({', '.join(args)})"
         if n in ("min", "max"):
             op = "<" if n == "min" else ">"

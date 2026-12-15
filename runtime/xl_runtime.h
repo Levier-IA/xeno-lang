@@ -120,18 +120,123 @@ static inline void xl_str_free(xl_str s) {
     if (s.owned) free((void *)s.data);
 }
 
-/* ---- activations ---- */
-static inline float xl_sigmoid_f(float x) { return 1.0f / (1.0f + expf(-x)); }
+/* ---- fast exp / log / erf (pure arithmetic, branchless, AVX2/NEON vectorizable) ----
+ * xl_exp_fast: range reduction exp(x) = 2^n * exp(r), r in [-ln2/2, ln2/2], ~6e-9 rel.
+ * xl_log_fast: range reduction x = m * 2^e, m in [sqrt(0.5), sqrt(2)], degree-9 odd poly, ~1e-7 rel.
+ * xl_erf_fast: SPEAR / Abramowitz-Stegun 7.1.26 with xl_exp_fast, |err| < 3e-7.
+ */
+static inline float xl_exp_fast(float x) {
+    /* branchless clamp (not early returns): keeps the kernel vectorizable */
+    x = x < -87.0f ? -87.0f : (x > 88.0f ? 88.0f : x);
+    float n = floorf(x * 1.4426950408889634f + 0.5f);
+    float r = x - n * 0.6931471805599453f;
+    float p = 1.0f + r * (1.0f + r * (0.5f + r * (0.16666667f + r * (0.041666667f +
+              r * (0.008333333f + r * (0.0013888889f + r * 0.0001984127f))))));
+    union { uint32_t u; float f; } v;
+    int k = (int)n;
+    k = k < -126 ? -126 : (k > 127 ? 127 : k);
+    v.u = (uint32_t)(k + 127) << 23;
+    return p * v.f;
+}
+
+static inline float xl_log_fast(float x) {
+    x = x < 1e-30f ? 1e-30f : x;
+    uint32_t ux = xl_bits_f32(x);
+    int32_t e = (int32_t)(ux >> 23) - 127;
+    float m = xl_from_bits_f32((ux & 0x007FFFFFu) | 0x3F800000u);
+    if (m > 1.41421356237f) { m *= 0.5f; e += 1; }
+    float f = (m - 1.0f) / (m + 1.0f);
+    float f2 = f * f;
+    float poly = 2.0f * f * (1.0f + f2 * (0.33333334f + f2 * (0.20000000f +
+                 f2 * (0.14285715f + f2 * 0.11111111f))));
+    return poly + (float)e * 0.6931471805599453f;
+}
+
+static inline float xl_erf_fast(float x) {
+    float s = x < 0.0f ? -1.0f : 1.0f;
+    float ax = fabsf(x);
+    float t = 1.0f / (1.0f + 0.3275911f * ax);
+    float p = ((((1.061405429f * t - 1.453152027f) * t + 1.421413741f) * t -
+                0.284496736f) * t + 0.254829592f) * t;
+    return s * (1.0f - p * xl_exp_fast(-ax * ax));
+}
+
+static inline float xl_tanh_fast(float x) {
+    x = x < -15.0f ? -15.0f : (x > 15.0f ? 15.0f : x);
+    float e = xl_exp_fast(2.0f * x);
+    return (e - 1.0f) / (e + 1.0f);
+}
+static inline float xl_sigmoid_fast(float x) { return 1.0f / (1.0f + xl_exp_fast(-x)); }
+static inline float xl_silu_fast(float x) { return x * xl_sigmoid_fast(x); }
+static inline float xl_gelu_fast(float x) {
+    float u = 0.7978845608f * (x + 0.044715f * x * x * x);
+    return 0.5f * x * (1.0f + xl_tanh_fast(u));
+}
+
+/* ---- vectorized exact-tier activations (0 libm calls under default XL fast-math) ---- */
+static inline float xl_sigmoid_f(float x) {
+#ifdef XL_STRICT_LIBM
+    return 1.0f / (1.0f + expf(-x));
+#else
+    return xl_sigmoid_fast(x);
+#endif
+}
 static inline double xl_sigmoid_d(double x) { return 1.0 / (1.0 + exp(-x)); }
 
-/* ---- SuperSpear-derived AI primitives (f32 precision) ---- */
+/* softplus(x) = max(x, 0) + ln(1 + exp(-|x|)): branchless, overflow-free, AVX2-vectorizable */
 static inline float xl_softplus(float x) {
+#ifdef XL_STRICT_LIBM
     float e = x > 30.0f ? x : logf(fmaxf(1.0f + expf(x), 1e-30f));
     return e < 0.0f ? 0.0f : e;
+#else
+    float ax = fabsf(x);
+    return fmaxf(x, 0.0f) + xl_log_fast(1.0f + xl_exp_fast(-ax));
+#endif
 }
-static inline float xl_mish(float x) { return x * tanhf(xl_softplus(x)); }
-static inline float xl_swiglu(float g, float u) { return u * (g / (1.0f + expf(-g))); }
-static inline float xl_normcdf(float x) { return 0.5f * (1.0f + erff(x * 0.7071067811865476f)); }
+static inline float xl_softplus_fast(float x) {
+    float ax = fabsf(x);
+    return fmaxf(x, 0.0f) + xl_log_fast(1.0f + xl_exp_fast(-ax));
+}
+static inline float xl_mish(float x) {
+#ifdef XL_STRICT_LIBM
+    float e = x > 30.0f ? x : logf(fmaxf(1.0f + expf(x), 1e-30f));
+    return x * tanhf(e < 0.0f ? 0.0f : e);
+#else
+    return x * xl_tanh_fast(xl_softplus_fast(x));
+#endif
+}
+static inline float xl_mish_fast(float x) { return x * xl_tanh_fast(xl_softplus_fast(x)); }
+static inline float xl_swiglu(float g, float u) {
+#ifdef XL_STRICT_LIBM
+    return u * (g / (1.0f + expf(-g)));
+#else
+    return u * xl_silu_fast(g);
+#endif
+}
+static inline float xl_swiglu_fast(float g, float u) { return u * xl_silu_fast(g); }
+static inline float xl_normcdf(float x) {
+#ifdef XL_STRICT_LIBM
+    return 0.5f * (1.0f + erff(x * 0.7071067811865476f));
+#else
+    return 0.5f * (1.0f + xl_erf_fast(x * 0.7071067811865476f));
+#endif
+}
+static inline float xl_normcdf_fast(float x) {
+    return 0.5f * (1.0f + xl_erf_fast(x * 0.7071067811865476f));
+}
+
+/* ---- SPEAR algebraic fast-slots (zero transcendentals, from bahira/superspear ledger / spear-kernels@1.11.2) ----
+ * Pure ALU/FP16-safe approximations (RMSE ~1e-2..1e-1). Opt-in via spear_fast_* builtins. */
+static inline float xl_spear_fast_silu(float x) { return 1.016356f * fmaxf(0.0f, x) - 0.1584898f; }
+static inline float xl_spear_fast_gelu(float x) { return 1.0107188f * fmaxf(0.0f, x) - 0.0576841f; }
+static inline float xl_spear_fast_sigmoid(float x) { return 0.619014f * x / (1.369594f + fabsf(x)) + 0.5f; }
+static inline float xl_spear_fast_tanh(float x) { return 1.0070474f * xl_clamp_f(x, -0.808092f, 1.0f) - 0.0675871f; }
+static inline float xl_spear_fast_softplus(float x) { return 0.940496f * fmaxf(0.0f, x) + 0.2599381f; }
+static inline float xl_spear_fast_mish(float x) { return 1.0300377f * fmaxf(0.0f, x) - 0.1372095f; }
+static inline float xl_spear_fast_normcdf(float x) { return 0.598605f * x / (0.745251f + fabsf(x)) + 0.5f; }
+static inline float xl_spear_fast_swiglu(float g, float u) { return u * (1.020356f * fmaxf(0.0f, g) - 0.198136f); }
+
+/* ---- SuperSpear algebraic / geometry helpers (f32 + f64) ---- */
 static inline float xl_huber(float x) {
     float a = fabsf(x), b = a < 1.0f ? a : 1.0f;
     return 0.5f * b * b + (a - b);
@@ -155,35 +260,6 @@ static inline double xl_huber_d(double x) {
 static inline double xl_smoothstep_d(double x) { return x * x * (3.0 - 2.0 * x); }
 static inline double xl_smootherstep_d(double x) { return x * x * x * (x * (6.0 * x - 15.0) + 10.0); }
 static inline double xl_lorentz_d(double beta) { return 1.0 / sqrt(fabs(1.0 - beta * beta)); }
-
-/* ---- fast exp (degree-7 reduced-range polynomial, ~6e-9 relative) ----
- * Range reduction: exp(x) = 2^n * exp(r), r in [-ln2/2, ln2/2].
- * Unlike expf() this is pure arithmetic, so GCC can vectorize it.
- */
-static inline float xl_exp_fast(float x) {
-    /* branchless clamp (not early returns): keeps the kernel vectorizable */
-    x = x < -87.0f ? -87.0f : (x > 88.0f ? 88.0f : x);
-    float n = floorf(x * 1.4426950408889634f + 0.5f);
-    float r = x - n * 0.6931471805599453f;
-    float p = 1.0f + r * (1.0f + r * (0.5f + r * (0.16666667f + r * (0.041666667f +
-              r * (0.008333333f + r * (0.0013888889f + r * 0.0001984127f))))));
-    union { uint32_t u; float f; } v;
-    int k = (int)n;
-    k = k < -126 ? -126 : (k > 127 ? 127 : k);
-    v.u = (uint32_t)(k + 127) << 23;
-    return p * v.f;}
-
-static inline float xl_tanh_fast(float x) {
-    x = x < -15.0f ? -15.0f : (x > 15.0f ? 15.0f : x);
-    float e = xl_exp_fast(2.0f * x);
-    return (e - 1.0f) / (e + 1.0f);
-}
-static inline float xl_sigmoid_fast(float x) { return 1.0f / (1.0f + xl_exp_fast(-x)); }
-static inline float xl_silu_fast(float x) { return x * xl_sigmoid_fast(x); }
-static inline float xl_gelu_fast(float x) {
-    float u = 0.7978845608f * (x + 0.044715f * x * x * x);
-    return 0.5f * x * (1.0f + xl_tanh_fast(u));
-}
 
 /* ---- compensated summation ----
  * A plain float reduction loses every term smaller than the running sum's ulp

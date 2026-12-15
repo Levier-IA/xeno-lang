@@ -296,6 +296,16 @@ fn f(x: f32) -> f32 { return sqrtf(x) }
         # ...but the fast approximations stay f32-only
         with self.assertRaises(xlc.XLError):
             compile_src("fn f(x: f64) -> f64 { return tanh_fast(x) }")
+        code, _ = compile_src(
+            "fn f(x: f32, u: f32) -> f32 { return log_fast(x) + erf_fast(x) + "
+            "spear_fast_silu(x) + spear_fast_swiglu(x, u) }"
+        )
+        self.assertIn("xl_log_fast(", code)
+        self.assertIn("xl_erf_fast(", code)
+        self.assertIn("xl_spear_fast_silu(", code)
+        self.assertIn("xl_spear_fast_swiglu(", code)
+        with self.assertRaises(xlc.XLError):
+            compile_src("fn f(x: f64) -> f64 { return spear_fast_silu(x) }")
 
     def test_runtime_header(self):
         # tests/test_runtime.c was never built by anything; run it here

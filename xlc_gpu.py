@@ -299,6 +299,13 @@ class WGSLCodegen(ParMapper, xlc.Codegen):
             "fn xl_silu(x: f32) -> f32 { return x / (1.0 + exp(-clamp(x, -87.0, 88.0))); }",
             "fn xl_gelu(x: f32) -> f32 { let u = 0.7978845608 * (x + 0.044715 * x * x * x); return 0.5 * x * (1.0 + tanh(clamp(u, -15.0, 15.0))); }",
             "fn xl_mish(x: f32) -> f32 { let sp = select(log(1.0 + exp(x)), x, x > 30.0); return x * tanh(sp); }",
+            "fn xl_spear_fast_silu(x: f32) -> f32 { return 1.016356 * max(0.0, x) - 0.1584898; }",
+            "fn xl_spear_fast_gelu(x: f32) -> f32 { return 1.0107188 * max(0.0, x) - 0.0576841; }",
+            "fn xl_spear_fast_sigmoid(x: f32) -> f32 { return 0.619014 * x / (1.369594 + abs(x)) + 0.5; }",
+            "fn xl_spear_fast_tanh(x: f32) -> f32 { return 1.0070474 * clamp(x, -0.808092, 1.0) - 0.0675871; }",
+            "fn xl_spear_fast_softplus(x: f32) -> f32 { return 0.940496 * max(0.0, x) + 0.2599381; }",
+            "fn xl_spear_fast_mish(x: f32) -> f32 { return 1.0300377 * max(0.0, x) - 0.1372095; }",
+            "fn xl_spear_fast_normcdf(x: f32) -> f32 { return 0.598605 * x / (0.745251 + abs(x)) + 0.5; }",
             "",
         ]
         fns: list[str] = []
@@ -550,8 +557,14 @@ class WGSLCodegen(ParMapper, xlc.Codegen):
                 return f"xl_gelu({args[0]})"
             if n in ("sigmoid_fast", "sigmoid"):
                 return f"(1.0 / (1.0 + exp(-({args[0]}))))"
-            if n == "mish":
+            if n in ("mish", "mish_fast"):
                 return f"xl_mish({args[0]})"
+            if n in ("swiglu", "swiglu_fast"):
+                return f"(({args[1]}) * xl_silu({args[0]}))"
+            if n == "spear_fast_swiglu":
+                return f"(({args[1]}) * (1.020356 * max(0.0, {args[0]}) - 0.198136))"
+            if n in ("spear_fast_silu", "spear_fast_gelu", "spear_fast_sigmoid", "spear_fast_tanh", "spear_fast_softplus", "spear_fast_mish", "spear_fast_normcdf"):
+                return f"xl_{n}({args[0]})"
             if n == "select":
                 return f"select({args[2]}, {args[1]}, {args[0]})"
             return f"{n}({', '.join(args)})"
@@ -627,6 +640,23 @@ class CUDACodegen(ParMapper, xlc.Codegen):
             "static __device__ __forceinline__ float xl_silu_fast(float x) { return x / (1.0f + expf(-x)); }",
             "static __device__ __forceinline__ float xl_gelu_fast(float x) { return 0.5f * x * (1.0f + tanhf(0.7978845608f * (x + 0.044715f * x * x * x))); }",
             "static __device__ __forceinline__ float xl_mish(float x) { float sp = log1pf(expf(x)); return x * tanhf(sp); }",
+            "static __device__ __forceinline__ float xl_mish_fast(float x) { return xl_mish(x); }",
+            "static __device__ __forceinline__ float xl_softplus(float x) { float ax = fabsf(x); return fmaxf(x, 0.0f) + log1pf(expf(-ax)); }",
+            "static __device__ __forceinline__ float xl_softplus_fast(float x) { return xl_softplus(x); }",
+            "static __device__ __forceinline__ float xl_swiglu(float g, float u) { return u * xl_silu_fast(g); }",
+            "static __device__ __forceinline__ float xl_swiglu_fast(float g, float u) { return xl_swiglu(g, u); }",
+            "static __device__ __forceinline__ float xl_normcdf(float x) { return 0.5f * (1.0f + erff(x * 0.7071067811865476f)); }",
+            "static __device__ __forceinline__ float xl_normcdf_fast(float x) { return xl_normcdf(x); }",
+            "static __device__ __forceinline__ float xl_log_fast(float x) { return logf(fmaxf(x, 1e-30f)); }",
+            "static __device__ __forceinline__ float xl_erf_fast(float x) { return erff(x); }",
+            "static __device__ __forceinline__ float xl_spear_fast_silu(float x) { return 1.016356f * fmaxf(0.0f, x) - 0.1584898f; }",
+            "static __device__ __forceinline__ float xl_spear_fast_gelu(float x) { return 1.0107188f * fmaxf(0.0f, x) - 0.0576841f; }",
+            "static __device__ __forceinline__ float xl_spear_fast_sigmoid(float x) { return 0.619014f * x / (1.369594f + fabsf(x)) + 0.5f; }",
+            "static __device__ __forceinline__ float xl_spear_fast_tanh(float x) { return 1.0070474f * xl_clamp(x, -0.808092f, 1.0f) - 0.0675871f; }",
+            "static __device__ __forceinline__ float xl_spear_fast_softplus(float x) { return 0.940496f * fmaxf(0.0f, x) + 0.2599381f; }",
+            "static __device__ __forceinline__ float xl_spear_fast_mish(float x) { return 1.0300377f * fmaxf(0.0f, x) - 0.1372095f; }",
+            "static __device__ __forceinline__ float xl_spear_fast_normcdf(float x) { return 0.598605f * x / (0.745251f + fabsf(x)) + 0.5f; }",
+            "static __device__ __forceinline__ float xl_spear_fast_swiglu(float g, float u) { return u * (1.020356f * fmaxf(0.0f, g) - 0.198136f); }",
             "#endif",
             "",
         ]

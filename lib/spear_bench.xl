@@ -20,3 +20,28 @@ fn exp_fast_arr(out: f32[N], x: f32[N]) -> void {
 
 @export
 fn softmax_big(out: f32[N], x: f32[N]) -> void { spear_softmax(x, out) }
+
+@export
+fn mish_arr(out: f32[N], x: f32[N]) -> void {
+  for i in 0..N { out[i] = mish(x[i]) }
+}
+
+@export
+fn normcdf_arr(out: f32[N], x: f32[N]) -> void {
+  for i in 0..N { out[i] = normcdf(x[i]) }
+}
+
+@export
+fn swiglu_arr(out: f32[N], g: f32[N], u: f32[N]) -> void {
+  for i in 0..N { out[i] = swiglu(g[i], u[i]) }
+}
+
+@export
+fn spear_fast_silu_arr(out: f32[N], x: f32[N]) -> void {
+  for i in 0..N { out[i] = spear_fast_silu(x[i]) }
+}
+
+@export
+fn spear_fast_swiglu_arr(out: f32[N], g: f32[N], u: f32[N]) -> void {
+  for i in 0..N { out[i] = spear_fast_swiglu(g[i], u[i]) }
+}

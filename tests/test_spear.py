@@ -37,10 +37,10 @@ static float rnd(void) {
 static double now(void) { return (double)clock() / CLOCKS_PER_SEC; }
 static float asum(const float *a, int n) { float s = 0; for (int i = 0; i < n; i++) s += a[i]; return s; }
 
-static float x[N], y[N], r[W], q[W], z[W];
+static float x[N], y[N], u_in[N], r[W], q[W], z[W];
 
 int main(void) {
-    for (int i = 0; i < N; i++) x[i] = rnd();
+    for (int i = 0; i < N; i++) { x[i] = rnd(); u_in[i] = 0.5f * rnd(); }
     for (int i = 0; i < W; i++) q[i] = rnd();
     volatile float sink = 0.0f;
 
@@ -67,6 +67,35 @@ int main(void) {
         }
         printf("pareto    err %.3e\n", ep);
     }
+    xl_mish_arr(y, x);
+    {
+        double em = 0;
+        for (int i = 0; i < N; i++) {
+            double ref = (double)x[i] * tanh(log1p(exp((double)x[i])));
+            double d = fabs((double)y[i] - ref); if (d > em) em = d;
+        }
+        printf("mish      err %.3e\n", em);
+    }
+    xl_normcdf_arr(y, x);
+    {
+        double ec = 0;
+        for (int i = 0; i < N; i++) {
+            double ref = 0.5 * (1.0 + erf((double)x[i] * 0.7071067811865476));
+            double d = fabs((double)y[i] - ref); if (d > ec) ec = d;
+        }
+        printf("normcdf   err %.3e\n", ec);
+    }
+    xl_swiglu_arr(y, x, u_in);
+    {
+        double esw = 0;
+        for (int i = 0; i < N; i++) {
+            double g = (double)x[i], ref = (double)u_in[i] * (g / (1.0 + exp(-g)));
+            double d = fabs((double)y[i] - ref); if (d > esw) esw = d;
+        }
+        printf("swiglu    err %.3e\n", esw);
+    }
+    xl_spear_fast_silu_arr(y, x);
+    xl_spear_fast_swiglu_arr(y, x, u_in);
 
     // ---- timing (ns per element) ----
     double t0, t1;
@@ -94,9 +123,31 @@ int main(void) {
     t0 = now(); for (int k = 0; k < REPP; k++) { for (int i = 0; i < W; i++) { float v = q[i]; z[i] = v < 0 ? expf(v) : 1.0f / ((1.0f + 0.5f * v) * (1.0f + 0.5f * v)); } sink += asum(z, W); q[k % W] += 1e-7f; } t1 = now();
     double c_p = (t1 - t0) / (REPP * (double)W) * 1e9;
 
+    t0 = now(); for (int k = 0; k < REPE; k++) { xl_mish_arr(y, x); sink += asum(y, N); x[k % N] += 1e-7f; } t1 = now();
+    double xl_m = (t1 - t0) / (REPE * (double)N) * 1e9;
+    t0 = now(); for (int k = 0; k < REPE; k++) { for (int i = 0; i < N; i++) { float v = x[i]; y[i] = v * tanhf(logf(fmaxf(1.0f + expf(v), 1e-30f))); } sink += asum(y, N); x[k % N] += 1e-7f; } t1 = now();
+    double c_m = (t1 - t0) / (REPE * (double)N) * 1e9;
+
+    t0 = now(); for (int k = 0; k < REPE; k++) { xl_normcdf_arr(y, x); sink += asum(y, N); x[k % N] += 1e-7f; } t1 = now();
+    double xl_nc = (t1 - t0) / (REPE * (double)N) * 1e9;
+    t0 = now(); for (int k = 0; k < REPE; k++) { for (int i = 0; i < N; i++) y[i] = 0.5f * (1.0f + erff(x[i] * 0.7071067811865476f)); sink += asum(y, N); x[k % N] += 1e-7f; } t1 = now();
+    double c_nc = (t1 - t0) / (REPE * (double)N) * 1e9;
+
+    t0 = now(); for (int k = 0; k < REPE; k++) { xl_swiglu_arr(y, x, u_in); sink += asum(y, N); x[k % N] += 1e-7f; } t1 = now();
+    double xl_sw = (t1 - t0) / (REPE * (double)N) * 1e9;
+    t0 = now(); for (int k = 0; k < REPE; k++) { for (int i = 0; i < N; i++) y[i] = u_in[i] * (x[i] / (1.0f + expf(-x[i]))); sink += asum(y, N); x[k % N] += 1e-7f; } t1 = now();
+    double c_sw = (t1 - t0) / (REPE * (double)N) * 1e9;
+
+    t0 = now(); for (int k = 0; k < REPE; k++) { xl_spear_fast_swiglu_arr(y, x, u_in); sink += asum(y, N); x[k % N] += 1e-7f; } t1 = now();
+    double xl_fsw = (t1 - t0) / (REPE * (double)N) * 1e9;
+
     printf("exp       XL %.2f ns/el | C %.2f ns/el | %.2fx\n", xl_e, c_e, c_e / xl_e);
     printf("softmax   XL %.2f ns/el | C %.2f ns/el | %.2fx\n", xl_s, c_s, c_s / xl_s);
     printf("pareto    XL %.2f ns/el | C %.2f ns/el | %.2fx\n", xl_p, c_p, c_p / xl_p);
+    printf("mish      XL %.2f ns/el | C %.2f ns/el | %.2fx\n", xl_m, c_m, c_m / xl_m);
+    printf("normcdf   XL %.2f ns/el | C %.2f ns/el | %.2fx\n", xl_nc, c_nc, c_nc / xl_nc);
+    printf("swiglu    XL %.2f ns/el | C %.2f ns/el | %.2fx\n", xl_sw, c_sw, c_sw / xl_sw);
+    printf("fastswi   XL %.2f ns/el | C %.2f ns/el | %.2fx\n", xl_fsw, c_sw, c_sw / xl_fsw);
     printf("sink %.3f\n", (double)sink);
     return 0;
 }
