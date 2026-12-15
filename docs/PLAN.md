@@ -74,7 +74,7 @@ State on 2026-12-15 (each line points at its proof):
 | # | Item | State |
 |---|---|---|
 | 1 | Full view model: runtime length, per-dim strides, broadcast, alias safety through parameters (#43) | open; static contiguous views and restrict provenance through `let` bindings shipped |
-| 2 | CUDA cross-block reductions (#38) | open; needs a real GPU to accept. The WGSL host side now has a runnable verified demo (`tools/webgpu_demo.html`, `ALL PASS`) and a CPU-vs-GPU benchmark (`tools/webgpu_bench.html`): the WGSL reduction is a single workgroup, so `vscale` loses 23-37x to the CPU - the cross-workgroup reduction is the dominant GPU handicap, not the hardware |
+| 2 | CUDA cross-block reductions (#38) | open; needs a real GPU to accept. The WGSL host side now has a runnable verified demo (`tools/webgpu_demo.html`, `ALL PASS`) and a CPU-vs-GPU benchmark (`tools/webgpu_bench.html`): the WGSL reduction is a single workgroup, so `vscale` loses 23-37x to the CPU - the cross-workgroup reduction is the dominant GPU handicap, not the hardware. Planned WGSL fix: a two-pass reduction - pass 1 writes one partial per workgroup to a scratch storage buffer, pass 2 reduces the scratch - which adds one binding the host must size to the dispatch; design it together for CUDA and WGSL so both backends share the shape |
 | 3 | Re-verify Qwen2.5-0.5B / SmolLM2 parity on a T4 (#36) | open; blocked, needs a T4 run |
 | 4 | P6 optimize where a kernel loses at equal flags | ongoing; settle single ratios with `--kernel` focused runs (the `top_k*` "2x loss" was noise) |
 | 5 | Compiler robustness under mutated inputs | smoke run: only `XLError` escapes |

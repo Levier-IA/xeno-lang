@@ -116,7 +116,7 @@ Measured on a Tesla T4 (sm_75, 40 SMs), same XL source compiled to CUDA and to C
 
 The generated CUDA is compiled by the real `nvcc` in CI ([`docs/v1.0/GPU_CI.md`](docs/v1.0/GPU_CI.md)); execution, limits and caveats: [`docs/v1.0/GPU.md`](docs/v1.0/GPU.md), [`docs/v1.0/T4_GPU_RUN.md`](docs/v1.0/T4_GPU_RUN.md).
 
-The generated WGSL has a runnable WebGPU demo in `tools/webgpu_demo.html` (bind groups, dispatch, readback, checked against a CPU reference; open it in a WebGPU browser - it prints `ALL PASS`). Its XL source is `tools/webgpu_demo.xl`. The same kernels compiled to C and to WGSL, benchmarked CPU vs GPU at three sizes, are in `tools/webgpu_bench.html` (`python tools/webgpu_sweep.py`; numbers and caveats in [`docs/VERIFIED.md`](docs/VERIFIED.md) §9).
+The generated WGSL has a runnable WebGPU demo in `tools/webgpu_demo.html` (bind groups, dispatch, readback, checked against a CPU reference; open it in a WebGPU browser - it prints `ALL PASS`). Its XL source is `tools/webgpu_demo.xl`. The same kernels compiled to C and to WGSL, benchmarked CPU vs GPU at three sizes, are in `tools/webgpu_bench.html` (`python tools/webgpu_sweep.py`; numbers and caveats in [`docs/VERIFIED.md`](docs/VERIFIED.md) §9): on this laptop's iGPU the elementwise kernel converges to CPU parity as N grows (2.9x slower at 64K, 1.3x at 1M), while the reduction stays 23-37x behind because the WGSL reduction spans a single workgroup - a backend limit (cross-workgroup reduction, #38), not the hardware.
 
 ## Language and libraries
 
