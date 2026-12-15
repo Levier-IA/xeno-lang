@@ -6,7 +6,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versions follow
 
 ## Unreleased
 
-### Added
+### Added & Fixed
+- `runtime/xl_runtime.h`, `xlc.py`, `xlc_gpu.py`: vectorized `xl_sigmoid_f`, `xl_softplus`, `xl_mish`, `xl_swiglu`, `xl_normcdf` (`#ifdef XL_STRICT_LIBM` fallback) and added `xl_log_fast`, `xl_erf_fast` (A&S 7.1.26), and 8 pure-ALU SPEAR fast-slots (`spear_fast_*`, `FAST1`/`FAST2` in C99/WGSL/CUDA).
+- `xlc.py`: fixed `_infer` (`_is_local`) and `expr()` lexical shadowing bug where global `const N` overwrote local `let N` inside imported `autodiff` functions such as `ad_matmul`.
+- `lib/autodiff.xl`, `examples/train_spear_fast.xl`, `tests/test_autodiff.py`, `tests/test_train.py`: added `ad_silu`, `ad_spear_silu`, and `ad_spear_sigmoid` VJPs (<1e-4 gradcheck) plus zero-transcendental tiny-dataset MLP training (`1.76671827 -> 0.0435107872` loss).
+- `docs/RESULTS_50.md`, `docs/ci/full_bench_ubuntu_b16c7a0.md`, `docs/ci/2026-12-15_RUNS.md`, `docs/CI.md`: archived verbatim GitHub Actions outputs (`77` kernels, `0` parity fails, **`5.13x`** geomean vs `gcc -O2`, `1.47x` equal flags, `1.48x` C++, `5.32x` C native in `#49650092153`; `65` compiler tests in `#49652475260`).
 - `tools/cross_adam.{xl,py}`: the Adam step of `examples/train_mlp.xl` cross-checked against SpearVM's `spur_math.nn.Adam` (itself equivalent to `torch.optim.Adam`) on the same fixed gradient stream. Max abs diff after 50 steps: 3.28e-06 (f32 on both sides). Recorded in `docs/VERIFIED.md` §10; not in CI (needs an external checkout).
 - `examples/train_mlp.xl` (+ `tests/test_train.py`): a 2-layer MLP (`[8,4] -> [4,16] -> relu -> [16,1]`) trained end to end on the autodiff tape with Adam written in XL. Loss 4.61 -> 1.55 in 2000 steps. The test fails if training does not at least halve the loss, so a forward that runs but does not learn is caught.
 

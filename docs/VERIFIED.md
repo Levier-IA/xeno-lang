@@ -1,5 +1,7 @@
 # Verified results (registry)
 
+> Historical dev-machine baseline at `fb4a09a`. For current public GitHub Actions CI snapshots (`77` kernels @ `5.13x` geomean, `65` compiler tests, sanitizers, ARM64 NEON), see [CI.md](CI.md) and [ci/2026-12-15_RUNS.md](ci/2026-12-15_RUNS.md).
+
 This file records what was **actually run** on the dev machine, with the exact
 commands and outputs, and what was not. Any claim absent from this registry must
 be treated as unverified.

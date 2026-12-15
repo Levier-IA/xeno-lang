@@ -1,18 +1,18 @@
 # CI proof - latest run of every workflow
 
-Snapshot 2026-12-15 22:37 (local time), HEAD `63c621c` on `main`.
+Snapshot 2026-12-15 22:41 (local time), HEAD `a0b977e` on `main`.
 Every row is a real GitHub Actions run of this repository, read from the API when this page was generated; nothing is typed by hand.
 Regenerate with `python docs/ci_runs.py` (needs `gh`).
 
 | Workflow | Result | Trigger | Commit | Elapsed | Run |
 |---|---|---|---|---|---|
+| Deploy GitHub Pages | [PASS] | push | `a0b977e` | 17s | [49653602845](https://github.com/bahira/xeno-lang/actions/runs/49653602845) |
 | XL Auto-Improve & Parity Loop | [PASS] | push | `63c621c` | 58s | [49652475402](https://github.com/bahira/xeno-lang/actions/runs/49652475402) |
 | sanitizers | [PASS] | push | `63c621c` | 30s | [49652475289](https://github.com/bahira/xeno-lang/actions/runs/49652475289) |
 | CI | [PASS] | push | `63c621c` | 1m36s | [49652475260](https://github.com/bahira/xeno-lang/actions/runs/49652475260) |
 | Full Kernel Benchmark | [cancelled] | workflow_dispatch | `b16c7a0` | 45s | [49650173906](https://github.com/bahira/xeno-lang/actions/runs/49650173906) |
 | XENO Synthetic Parity CI | [PASS] | push | `b16c7a0` | 12s | [49650085082](https://github.com/bahira/xeno-lang/actions/runs/49650085082) |
 | GPU codegen | [PASS] | push | `b16c7a0` | 1m25s | [49650084871](https://github.com/bahira/xeno-lang/actions/runs/49650084871) |
-| Deploy GitHub Pages | [PASS] | push | `4a4d1ff` | 16s | [49643436028](https://github.com/bahira/xeno-lang/actions/runs/49643436028) |
 | Hugging Face checkpoint parity | [PASS] | push | `7db0e71` | 1m37s | [49523743433](https://github.com/bahira/xeno-lang/actions/runs/49523743433) |
 
 ## Steps of the latest CI run (49652475260)

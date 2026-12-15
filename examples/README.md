@@ -16,6 +16,7 @@ python examples/build.py hello
 | `tensor_demo.xl` | `import tensor`: shape-generic elementwise ops, reductions, softmax and a 2-D matmul |
 | `autodiff_demo.xl` | `import autodiff`: a tape, `ad_backward`, and gradient descent on `(w*x - y)^2` |
 | `train_mlp.xl` | `import autodiff`: a 2-layer MLP `[8,4] -> [4,16] -> relu -> [16,1]` trained end to end on the tape with Adam (loss 4.61 -> 1.55); the optimizer is written in XL |
+| `train_spear_fast.xl` | `import autodiff`: zero-transcendental tiny-dataset MLP (`16` samples) using `ad_spear_sigmoid` + Adam (loss `1.76671827 -> 0.0435107872` in CI/tests) |
 | `xeno_demo.xl` | `import xeno`: the XENO codec round trip (9 bits/weight) with the measured error |
 | `xpv4_demo.xl` | `import xpv4`: branch-and-bound top-k over a 1024 x 64 database, 15 of 16 pages pruned, checked against brute force |
 | `spear_demo.xl` | `import spear`: shape-generic softmax, log-sum-exp and the Pareto exp surrogate |
