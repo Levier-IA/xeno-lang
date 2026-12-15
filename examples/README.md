@@ -16,6 +16,8 @@ python examples/build.py hello
 | `tensor_demo.xl` | `import tensor`: shape-generic elementwise ops, reductions, softmax and a 2-D matmul |
 | `autodiff_demo.xl` | `import autodiff`: a tape, `ad_backward`, and gradient descent on `(w*x - y)^2` |
 | `xeno_demo.xl` | `import xeno`: the XENO codec round trip (9 bits/weight) with the measured error |
+| `xpv4_demo.xl` | `import xpv4`: branch-and-bound top-k over a 1024 x 64 database, 15 of 16 pages pruned, checked against brute force |
+| `spear_demo.xl` | `import spear`: shape-generic softmax, log-sum-exp and the Pareto exp surrogate |
 | `tiny_gpt.xl` | A two-layer decoder-only Transformer with learned positions, RMSNorm, causal attention, SwiGLU, full prefill and incremental KV-cache decode |
 
 Run the inference showcase from the repository root:
