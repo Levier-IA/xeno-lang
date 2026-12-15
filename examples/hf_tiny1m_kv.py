@@ -217,6 +217,7 @@ def main():
 
     # Repeated timing: separate prefill and steady-state one-token decode.
     xl_pre, torch_pre, xl_dec, torch_dec = [], [], [], []
+    xl_by_context, torch_by_context = {}, {}
     for _ in range(args.repeats):
         kc, vc = new_cache()
         logits = np.zeros(VOCAB, dtype=np.float32)
@@ -232,10 +233,13 @@ def main():
             past = output_cache(out)
             token = int(out.logits[0, -1].argmax())
             for step in range(max(0, args.new_tokens - 1)):
+                pos = len(token_ids) + step
                 t0 = time.perf_counter()
                 out = model(input_ids=torch.tensor([[token]], dtype=torch.long),
                             use_cache=True, **{cache_arg: past})
-                torch_dec.append(time.perf_counter() - t0)
+                elapsed = time.perf_counter() - t0
+                torch_dec.append(elapsed)
+                torch_by_context.setdefault((pos // 64) * 64, []).append(elapsed)
                 past = output_cache(out)
                 token = int(out.logits[0, -1].argmax())
 
@@ -245,7 +249,9 @@ def main():
                 token = int(np.argmax(logits))
                 t0 = time.perf_counter()
                 xl_step(decode, token, pos, weights, kc, vc, logits)
-                xl_dec.append(time.perf_counter() - t0)
+                elapsed = time.perf_counter() - t0
+                xl_dec.append(elapsed)
+                xl_by_context.setdefault((pos // 64) * 64, []).append(elapsed)
 
     print(f"checkpoint={REPO_ID}@{REVISION}")
     print(f"prompt_tokens={len(token_ids)} generated_tokens={len(generated)}")
@@ -267,6 +273,11 @@ def main():
         print(f"PyTorch decode throughput:           {1000.0 / torch_ms:.1f} tokens/s")
         print(f"decode speed ratio (PyTorch/XL):      {torch_ms / xl_ms:.3f}x")
         print(f"measured decode steps:               {n_decode} ({args.repeats} repeats)")
+        print("decode latency by cached-context bucket (median ms/token):")
+        for bucket in sorted(set(xl_by_context) | set(torch_by_context)):
+            xl_bucket = median_ms(xl_by_context.get(bucket, [])) if xl_by_context.get(bucket) else float("nan")
+            torch_bucket = median_ms(torch_by_context.get(bucket, [])) if torch_by_context.get(bucket) else float("nan")
+            print(f"  context {bucket:3d}-{bucket + 63:3d}: XL {xl_bucket:.3f} ms | PyTorch {torch_bucket:.3f} ms")
     print("KV CACHE PARITY PASS")
 
 
