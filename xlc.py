@@ -2441,6 +2441,25 @@ class Codegen:
                             )
                             pre.append(f"float32x4_t {lv} = vld1q_f32({la});")
                         return ("f32", lv)
+            if n == "from_bits_f32" and len(e.args) == 1:
+                sh = e.args[0]
+                if (isinstance(sh, Bin) and sh.op == "<<"
+                        and isinstance(sh.right, Num) and not num_is_float(sh.right.raw)
+                        and int(sh.right.raw, 0) == 16
+                        and isinstance(sh.left, Cast)
+                        and self.ck.resolve(sh.left.type).base == "u32"
+                        and isinstance(sh.left.expr, Index)):
+                    ix = sh.left.expr
+                    if (ix.ty is not None and ix.ty.base == "u16"
+                            and not ix.ty.is_array and not ix.ty.ptr):
+                        addr = self.vaddr(ix, var, off)
+                        if addr is not None:
+                            if isa == "avx2":
+                                return ("f32",
+                                        f"_mm256_castsi256_ps(_mm256_slli_epi32("
+                                        f"_mm256_cvtepu16_epi32(_mm_loadu_si128((const __m128i *)({addr}))), 16))")
+                            return ("f32",
+                                    f"vreinterpretq_f32_u32(vshlq_n_u32(vmovl_u16(vld1_u16({addr})), 16))")
             if n in self.ck.fns:
                 return None
             args = [self.vexpr(a, isa, vmap, var, off, pre, luts) for a in e.args]

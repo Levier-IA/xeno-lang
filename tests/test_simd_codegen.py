@@ -323,6 +323,11 @@ fn top4_scan(idx: i32[4], val: f32[4], in: f32[105]) -> void {
   }
   for i in 0..105 { top4_insert(val, idx, in[i], i32(i)) }
 }
+
+@export
+fn bf16_unpack(out: f32[73], in: u16[73]) -> void {
+  for i in 0..73 { out[i] = from_bits_f32(u32(in[i]) << 16) }
+}
 """
     DRIVER = """
 #include <math.h>
@@ -333,6 +338,7 @@ void xl_decode_small(float *out, uint8_t *q, float scale);
 void xl_decode_large(float *out, uint8_t *q, float scale);
 size_t xl_argmax_abs(float *in);
 void xl_top4_scan(int32_t *idx, float *val, float *in);
+void xl_bf16_unpack(float *out, uint16_t *in);
 
 static float ref_lut(uint8_t c) {
     float s = (c & 128) ? -1.0f : 1.0f;
@@ -362,6 +368,15 @@ int main(void) {
     for (int i = 0; i < 105; i++) in[i] = (float)((i * 29) % 31) * 0.5f;
     in[2] = 99.0f; in[65] = 99.0f; in[104] = 88.0f; in[40] = NAN;
     xl_top4_scan(idx, val, in);
+    uint16_t bfin[73];
+    float bfout[73];
+    for (int i = 0; i < 73; i++) bfin[i] = (uint16_t)(0x3F80 + (i % 17));
+    xl_bf16_unpack(bfout, bfin);
+    for (int i = 0; i < 73; i++) {
+        uint32_t w = (uint32_t)bfin[i] << 16;
+        float r; memcpy(&r, &w, 4);
+        if (bfout[i] != r) bad++;
+    }
     printf("bad=%d best=%zu top=%d,%g,%d,%g,%d,%g,%d,%g\\n",
            bad, best, idx[0], val[0], idx[1], val[1], idx[2], val[2], idx[3], val[3]);
     return 0;
@@ -373,6 +388,8 @@ int main(void) {
         self.assertIn("_lut_lut_decode", code)
         self.assertIn("_CMP_GT_OQ", code)
         self.assertIn("vcgtq_f32", code)
+        self.assertIn("_mm256_cvtepu16_epi32", code)
+        self.assertIn("vmovl_u16", code)
 
     def test_avx2_and_scalar_exact_parity(self):
         code, _ = compile_src(self.SRC)
