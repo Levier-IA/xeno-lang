@@ -111,8 +111,7 @@ vector and greedy token against PyTorch.
 - Measured sample: 573 decode steps per implementation across 3 repeats.
 
 The result supports numerical stability over a much longer autoregressive
-run. It remains a single batch-size-1 CPU comparison against Transformers
-eager mode; it is not a comparison against optimized PyTorch backends,
+run. It remains a single batch-size-1 CPU comparison against the default Transformers CPU attention backend; it is not a comparison against optimized PyTorch backends,
 quantized runtimes, or GPU inference.
 
 ### Near-context-limit stress result
