@@ -263,14 +263,38 @@ this machine): `parity=max_abs:1.239777e-05 cosine:1.000000000 argmax:PASS`,
 `KV CACHE PARITY PASS`; XL batched prefill 6.999 ms vs PyTorch 27.615 ms.
 Prefill/decode timings are load-dependent and are not a speed claim.
 
+## 8. Published run, let-bound views (2026-12-15)
+
+- Commit `9ca9d27` pushed to `main` (`51bef7d..9ca9d27`). GitHub Actions on
+  that commit, all green (`gh run list`): CI `1m31s`, Hugging Face checkpoint
+  parity `1m42s`, XL Auto-Improve & Parity Loop `47s`, sanitizers `25s`,
+  Deploy GitHub Pages `17s`.
+- `let v: &f32[64] = x[0..64]` used to emit `float *v[64]; memcpy(v, x, ...)`
+  (an array of pointers). It now emits `float *v = (x + 0);`.
+  `tests/test_xlc.py::TestXL::test_view_slice_end_to_end_gcc` builds the view
+  in a `let` and checks the value computed through it at runtime.
+- The restrict alias check now follows a let-bound view (and nested bindings)
+  back to its base array: `f(v, x)` and `f(w, x)` are rejected, while
+  `f(v, x[4..8])` stays legal
+  (`tests/test_xlc.py::TestXL::test_restrict_alias_through_view_binding`).
+
+`python tests/test_xlc.py` -> `Ran 62 tests in 96.520s` ... `OK`.
+
+- Negative result, nothing shipped: the equal-flags `top_k16_f32` / `top_k_f32`
+  "2x loss" is not stable. Across runs XL stayed at 106.7 / 114.2 us while the
+  C build moved 54.0 -> 113.6 us. A fused insert (one backward shift loop,
+  same ties) kept parity but showed no measurable win in a 3-trial run, so it
+  was reverted instead of invalidating the published report.
+
 ## Verdicts
 
 | Element | Verdict |
 |---|---|
-| `tests/test_xlc.py` (59 tests) | TRUE locally (MinGW gcc, Windows) |
+| `tests/test_xlc.py` (62 tests) | TRUE locally (MinGW gcc, Windows) |
 | All 10 other `tests/*.py` suites | TRUE locally (numpy present) |
 | 73-kernel benchmark parity, smoke settings | TRUE locally (0 failures, 49 special-value kernels) |
 | 77-kernel benchmark parity, full settings (2026-12-15) | TRUE locally (0 failures, 49 special-value kernels) |
+| Let-bound view codegen and restrict provenance | TRUE locally (`TestXL.test_view_slice_end_to_end_gcc`, `test_restrict_alias_through_view_binding`) |
 | Standalone C tests (runtime, asm, v04, synthetic, plato) | TRUE locally (rc 0) |
 | ASan/UBSan on this machine | UNVERIFIABLE locally (CI) |
 | clang builds | UNVERIFIABLE (not installed) |

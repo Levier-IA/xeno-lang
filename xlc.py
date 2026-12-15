@@ -922,15 +922,20 @@ def lvalue_key(e: Node) -> Any:
     return None
 
 
-def slice_span(e: Node) -> Any:
+def slice_span(e: Node, prov: dict[str, Any]) -> Any:
     """(root name, lo, hi) when `e` covers a contiguous range of an array.
 
     Two spans with the same root overlap iff their ranges do: this keeps
-    `f(x[0..64], x[64..128])` legal while `f(x, x[0..64])` stays an error."""
+    `f(x[0..64], x[64..128])` legal while `f(x, x[0..64])` stays an error.
+    `prov` maps a name bound to a view to the span of the array it views, so
+    `let v = x[0..64]` does not hide that `v` and `x` alias."""
     if isinstance(e, Ident) and e.ty is not None and e.ty.is_array:
+        p = prov.get(e.name)
+        if p is not None:
+            return p
         return (e.name, 0, e.ty.dims[0])
     if isinstance(e, Slice):
-        s = slice_span(e.base)
+        s = slice_span(e.base, prov)
         if s is None or e.lo_v is None or e.hi_v is None:
             return None
         return (s[0], s[1] + e.lo_v, s[1] + e.hi_v)
@@ -958,6 +963,9 @@ class Checker:
         self.loop_depth = 0
         self.loop_vars: list[str] = []
         self.dead: list[set[str]] = []
+        # array name -> (root, lo, hi) when it is bound to a view of another
+        # array: provenance for the restrict alias check
+        self.prov: dict[str, Any] = {}
         self.cur_decl: Any = None
         # first declaration of each global name -> file, for duplicate errors
         self.origin: dict[str, Optional[str]] = {}
@@ -1152,6 +1160,7 @@ class Checker:
     def _check_fn(self, fn: Fn) -> None:
         params, ret = self.fns[fn.name]
         self.current_ret = ret
+        self.prov = {}
         env: dict[str, Type] = {}
         for name, t in params:
             if name in env:
@@ -1177,11 +1186,13 @@ class Checker:
         # `free(x)` makes x dead for the rest of this block: a cheap,
         # flow-sensitive use-after-free check (no lifetimes, no branches)
         self.dead.append(set())
+        saved_prov = dict(self.prov)
         try:
             for s in b.stmts:
                 self.check_stmt(s, env)
         finally:
             self.dead.pop()
+            self.prov = saved_prov
 
     def check_stmt(self, s: Node, env: dict[str, Type]) -> None:
         try:
@@ -1220,6 +1231,7 @@ class Checker:
                             if et.is_array or not ((is_num(et) and is_num(elem)) or et == elem):
                                 raise XLError(f"let {s.name}: bad element {et} for {t}")
                         env[s.name] = t
+                        self.prov[s.name] = None
                         return
                     et = self.infer(s.expr, env)
                     if t.is_array:
@@ -1233,6 +1245,10 @@ class Checker:
                     elif et != t and not (is_num(et) and is_num(t)):
                         raise XLError(f"let {s.name}: {et} vs {t}")
                 env[s.name] = t
+                # a view keeps the span of what it views; anything else is a
+                # fresh object as far as aliasing is concerned
+                self.prov[s.name] = (
+                    slice_span(s.expr, self.prov) if t.ptr and s.expr is not None else None)
                 return
             if s.expr is None:
                 raise XLError(f"let {s.name}: needs a type or initializer")
@@ -1242,6 +1258,7 @@ class Checker:
             if t.base == "void":
                 raise XLError(f"let {s.name}: cannot bind a void value")
             env[s.name] = t
+            self.prov[s.name] = None
             return
         if isinstance(s, Assign):
             if isinstance(s.target, Ident):
@@ -1506,7 +1523,7 @@ class Checker:
             for i in range(len(arrays)):
                 for j in range(i + 1, len(arrays)):
                     a, b = arrays[i][1], arrays[j][1]
-                    sa, sb = slice_span(a), slice_span(b)
+                    sa, sb = slice_span(a, self.prov), slice_span(b, self.prov)
                     if sa is not None and sb is not None and sa[0] == sb[0]:
                         aliasing = max(sa[1], sb[1]) < min(sa[2], sb[2])
                     else:
@@ -1964,7 +1981,11 @@ class Codegen:
             t = self.ck.resolve(s.type_ref) if s.type_ref is not None else s.expr.ty  # type: ignore[union-attr]
             env[s.name] = t
             if t.is_array:
-                if isinstance(s.expr, ArrayLit):
+                if t.ptr:
+                    # a view is already one pointer, not an array to copy
+                    init = self.expr(s.expr) if s.expr is not None else "0"
+                    self.emit(f"{self.ctype(t)} {s.name} = {init};")
+                elif isinstance(s.expr, ArrayLit):
                     vals = ", ".join(self.expr(el) for el in s.expr.elems)
                     self.emit(f"{self.ctype(t)} {s.name}[{t.flat}] = {{{vals}}};")
                 elif s.expr is not None and s.expr.ty is not None and s.expr.ty.is_array:

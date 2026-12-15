@@ -20,6 +20,12 @@ python examples/build.py hello
 | `spear_demo.xl` | `import spear`: shape-generic softmax, log-sum-exp and the Pareto exp surrogate |
 | `tiny_gpt.xl` | A two-layer decoder-only Transformer with learned positions, RMSNorm, causal attention, SwiGLU, full prefill and incremental KV-cache decode |
 
+The Tiny1M Llama examples are driven by Python harnesses rather than `build.py`:
+`llama_tiny1m.xl` + `hf_tiny1m.py` compare full-prefill logits against
+PyTorch for `shibatch/tiny1m`, and `llama_tiny1m_kv.xl` + `hf_tiny1m_kv.py` run
+batched prefill (`forward`) followed by incremental KV-cache decode, with the
+same PyTorch parity check.
+
 Run the inference showcase from the repository root:
 
 ```sh

@@ -168,6 +168,35 @@ fn g(a: f32[4], b: f32[4]) -> f32 { return a[0] + b[0] }
 fn h(x: f32[4], y: f32[4]) -> f32 { return g(x, y) }
 """)
 
+    def test_restrict_alias_through_view_binding(self):
+        # a let-bound view does not hide that it aliases its base
+        with self.assertRaises(xlc.XLError):
+            compile_src("""
+fn g(a: f32[4], b: f32[4]) -> f32 { return a[0] + b[0] }
+fn h(x: f32[8]) -> f32 {
+  let v: &f32[4] = x[0..4]
+  return g(v, x[0..4])
+}
+""")
+        # ... or the base of a nested view
+        with self.assertRaises(xlc.XLError):
+            compile_src("""
+fn g(a: f32[4], b: f32[4]) -> f32 { return a[0] + b[0] }
+fn h(x: f32[8]) -> f32 {
+  let v: &f32[8] = x[0..8]
+  let w: &f32[4] = v[0..4]
+  return g(w, x[0..4])
+}
+""")
+        # disjoint ranges of the same array stay legal through a binding
+        compile_src("""
+fn g(a: f32[4], b: f32[4]) -> f32 { return a[0] + b[0] }
+fn h(x: f32[8]) -> f32 {
+  let v: &f32[4] = x[0..4]
+  return g(v, x[4..8])
+}
+""")
+
     def test_operator_operand_types(self):
         for src in ("fn f(a: f32, b: f32) -> f32 { return a % b }",
                     "fn f(a: f32, b: f32) -> f32 { return a & b }",
@@ -933,6 +962,11 @@ fn writeback(x: f32[8]) -> f32 {
   scale(x[2..6], 2.0)
   return x[2] + x[5]
 }
+@export
+fn through_let(x: f32[8]) -> f32 {
+  let v: &f32[4] = x[2..6]
+  return sum4(v)
+}
 """
         driver = """
 #include <stdio.h>
@@ -941,13 +975,15 @@ float xl_nested(float *x);
 float xl_disjoint(float *x);
 float xl_rows(float *m);
 float xl_writeback(float *x);
+float xl_through_let(float *x);
 int main(void) {
     float x[8] = {1,2,3,4,5,6,7,8};
     float m[4][4] = {{1,2,3,4},{5,6,7,8},{9,10,11,12},{13,14,15,16}};
     int ok = xl_g(x) == 28.0f        /* (3+4+5+6) + (1+2+3+4) */
           && xl_nested(x) == 56.0f   /* x[3..7][1..3] is x[4..6]: 5*10+6 */
           && xl_disjoint(x) == 36.0f /* (1+2+3+4) + (5+6+7+8) */
-          && xl_rows((float *)m) == 68.0f; /* rows 1..2: 5+..+12 */
+          && xl_rows((float *)m) == 68.0f /* rows 1..2: 5+..+12 */
+          && xl_through_let(x) == 18.0f;  /* a let-bound view of x[2..6] */
     float y[8] = {1,2,3,4,5,6,7,8};
     ok = ok && xl_writeback(y) == 18.0f && y[2] == 6.0f && y[5] == 12.0f
             && y[0] == 1.0f && y[6] == 7.0f;  /* only 2..6 was written */

@@ -24,8 +24,9 @@ python tests/test_gpt_forward.py
 ```
 
 The runner compiles `examples/tiny_gpt.xl` to C99, builds a temporary shared
-library, performs prompt prefill one token at a time through the exported
-`decode` function, then generates greedily using the same K/V cache.
+library, performs prompt prefill in one pass through the exported `forward`
+function (which fills the per-layer K/V caches), then generates greedily with
+`decode` on the same cache.
 
 For real weights, pass a NumPy `.npy` file containing a contiguous float32
 vector of exactly 22,944 values in the documented flat layout. The authoritative

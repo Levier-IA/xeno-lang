@@ -1,7 +1,8 @@
 # XL / Xeno-AI Language — master plan
 
 Goal: a small, AI-native compiled language whose code generator and runtime are
-shape-specialized, and a reproducible 50-kernel benchmark against C.
+shape-specialized, and a reproducible 77-kernel benchmark against C (the report
+keeps its historical `RESULTS_50.md` name).
 
 Status legend: [ ] todo, [~] in progress, [x] done, [!] blocked/negative result.
 
@@ -13,7 +14,7 @@ Status legend: [ ] todo, [~] in progress, [x] done, [!] blocked/negative result.
 | D2 | Language spec v0.1 | `docs/LANGUAGE.md` | [x] |
 | D3 | Compiler `xlc` (lexer, parser, shape checker, C99 codegen) | `xlc.py` | [x] |
 | D4 | Runtime header (math, bit ops, RNG, XENO/SPEAR primitives) | `runtime/xl_runtime.h` | [x] |
-| D5 | 73-kernel benchmark suite in XL + C reference | `bench/kernels.xl`, `bench/cref.c` | [x] |
+| D5 | 77-kernel benchmark suite in XL + C reference | `bench/kernels.xl`, `bench/cref.c` | [x] |
 | D6 | Benchmark runner + generated drivers | `bench/run_bench.py` | [x] |
 | D7 | Results report (honest wins/losses) | `docs/RESULTS_50.md` | [x] |
 | D8 | Tests (compiler + runtime + parity) | `tests/` | [x] |
@@ -46,23 +47,23 @@ Three builds of the same generated driver:
 Rules:
 - Every kernel is verified for numerical parity against the C reference before
   timing; max abs/rel error is reported per kernel.
-- Median of 5 trials, warmup, deterministic inputs, fixed sizes that fit in L2.
+- Median of 15 trials, warmup, deterministic inputs, fixed sizes that fit in L2.
 - A kernel is a "win" only if `xl` median < `c_base` median. We report both
   comparisons; we never claim a win over `c_native` unless measured.
-- Target: beat `c_base` on all 50. Hard gate: no regression without an
-  explanation in `docs/RESULTS_50.md`.
+- Target: beat `c_base` on all 77. Current run: 75/77, both losses reported in
+  `docs/RESULTS_50.md`. Hard gate: no regression without an explanation there.
 - Hardware is recorded with every number (i7-7660U, 2C/4T, AVX2+FMA).
 
 ## 4. Phases
 
 - P0 Discovery: mine the 37 papers, SuperSpear, XENO-2765 and the bahira repo
-  clones. Output: `docs/materials/*.md`. [~]
-- P1 Spec: grammar, types, semantics, numeric contract. Output: `LANGUAGE.md`. [ ]
-- P2 Compiler: `xlc.py` + unit tests. [ ]
-- P3 Runtime: `xl_runtime.h` + self-checks. [ ]
-- P4 Suite: 50 XL kernels + 50 C references + driver generator. [ ]
-- P5 Measure: run the three builds, aggregate, write `RESULTS_50.md`. [ ]
-- P6 Optimize: only where a kernel loses; document each attempt and outcome. [ ]
+  clones. Output: `docs/materials/*.md`. [x]
+- P1 Spec: grammar, types, semantics, numeric contract. Output: `LANGUAGE.md`. [x]
+- P2 Compiler: `xlc.py` + unit tests. [x]
+- P3 Runtime: `xl_runtime.h` + self-checks. [x]
+- P4 Suite: 77 XL kernels + C references + driver generator. [x]
+- P5 Measure: run the builds, aggregate, write `RESULTS_50.md`. [x]
+- P6 Optimize: only where a kernel loses; document each attempt and outcome. [~]
 
 ## 5. Risks
 

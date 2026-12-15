@@ -14,8 +14,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versions follow
 - `examples/llama_tiny1m_kv.xl`: `forward` now also fills the K/V cache, so one batched prefill pass can be followed by `decode`. `examples/hf_tiny1m_kv.py` uses it for prefill, and `tests/test_llama_tiny1m_prefill.py` checks the prefill logits and cache against sequential decode.
 
 ### Fixed
+- `let v: &T[N] = x[a..b]` emitted an array of pointers plus a `memcpy`; a view binding is now the single pointer it is (`float *v = (x + a);`).
+- The `restrict` alias check treated a let-bound view as a fresh array; it now follows the view back to its base (and through nested bindings), so `f(v, x)` is rejected while `f(v, x[4..8])` stays legal.
 - README still announced v1.2.0 while the CLI, the changelog and the release commit are v1.3.0; its dashboard, showcase table and charts now come from the 77-kernel run (`docs/RESULTS_50.md`).
 - `examples/hf_tiny1m_kv.py` crashed on Windows when the temporary directory tried to delete the loaded shared library; cleanup errors are now ignored (the library is reloaded from a fresh directory on every run).
+
+### Changed
+- Docs refreshed to the current state: `PLAN.md` (77 kernels, real phase statuses, 15 trials), `INFERENCE.md` (the tiny-GPT prefill is one pass through `forward`), `examples/README.md` (the Tiny1M Llama examples and their HF harnesses), `LANGUAGE.md` (restrict provenance through let-bound views).
 
 ## [1.3.0] - 2026-12-15
 

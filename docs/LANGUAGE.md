@@ -352,8 +352,9 @@ Not expressible today (a runtime helper or a plain loop works around it):
 - A strided, runtime-length or reshaped view: `x[a..b]` is contiguous and its
   bounds and length are compile-time constants. There is no alias with a
   different shape, and no assignment through a strided view (only helper
-  functions write). The restrict check is best effort: two views bound to
-  different names are not proven to alias.
+  functions write). The restrict check is best effort: a view bound to a `let`
+  is traced back to its base array (and through nested bindings), but a view
+  passed as a function parameter loses that provenance.
 - Pointer arithmetic (`p + 1` is a type error), and `&m[i]` on a sub-array
   ("cannot take the address of an array") - use a slice instead.
 - Broadcast as a zero-stride view at the language level; only a helper's
