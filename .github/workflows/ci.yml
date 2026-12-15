@@ -73,7 +73,8 @@ jobs:
       - name: Codex claims
         run: |
           set -o pipefail
-          python bench/verify_codex.py 2>&1 | tee -a ci.log      - name: Bench smoke (builds every kernel, checks parity, short timing)
+          python bench/verify_codex.py 2>&1 | tee -a ci.log
+      - name: Bench smoke (builds every kernel, checks parity, short timing)
         run: |
           set -o pipefail
           python bench/run_bench.py --trials 3 --rounds 1 --no-native --report bench/build/ci_results.md 2>&1 | tee -a ci.log
