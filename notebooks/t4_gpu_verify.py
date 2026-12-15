@@ -134,6 +134,15 @@ int main(void) {
   for (int i = 0; i < N3; ++i) md3 = fmaxf(md3, fabsf(hy3[i] - cy3[i]));
   printf("[parity] %-14s %s max|gpu-cpu| = %.3e\n", "vec_silu_big", md3 > 1e-5f ? "FAIL" : "PASS", md3);
 
+  // the emitted host launcher (xlc_gpu --host) must match the CPU kernel too
+  static float lx2[N2], ly2[N2];
+  memcpy(lx2, hx2, sizeof lx2);
+  int lrc = xl_launch_vec_silu(lx2, ly2);
+  float md4 = 0.0f;
+  for (int i = 0; i < N2; ++i) md4 = fmaxf(md4, fabsf(ly2[i] - cy2[i]));
+  printf("[launcher] %-12s %s rc=%d max|launcher-cpu| = %.3e\n", "vec_silu",
+         (lrc || md4 > 1e-5f) ? "FAIL" : "PASS", lrc, md4);
+
   cudaEvent_t e0, e1;
   CHECK(cudaEventCreate(&e0)); CHECK(cudaEventCreate(&e1));
   const int giters = 2000;
@@ -153,8 +162,9 @@ int main(void) {
 
   printf("[time]   vec_silu_big N=%d: GPU %.4f ms/iter, CPU %.4f ms/iter, GPU/CPU = %.2fx\n",
          N3, gms, cms, cms / gms);
-  printf("[done] %s\n", (bad1 == 0 && md2 <= 1e-5f && md3 <= 1e-5f) ? "all parity checks passed" : "FAILURES above");
-  return (bad1 == 0 && md2 <= 1e-5f && md3 <= 1e-5f) ? 0 : 1;
+  bool ok = bad1 == 0 && md2 <= 1e-5f && md3 <= 1e-5f && lrc == 0 && md4 <= 1e-5f;
+  printf("[done] %s\n", ok ? "all parity checks passed" : "FAILURES above");
+  return ok ? 0 : 1;
 }
 """
 
@@ -170,7 +180,7 @@ def main() -> int:
     os.makedirs(out, exist_ok=True)
 
     c_code, _ = xlc.compile_source(SRC)
-    cu_code, _ = xlc_gpu.compile_gpu_source(SRC, target="cuda")
+    cu_code, _ = xlc_gpu.compile_gpu_source(SRC, target="cuda", host=True)
     c_path = os.path.join(out, "out_c.c")
     cu_path = os.path.join(out, "out.cu")
     drv_path = os.path.join(out, "driver.cu")

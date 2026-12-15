@@ -152,15 +152,15 @@ class ParMapper:
                 if callee is not None and self._fn_writes_params(callee, seen):
                     hit[0] = True
             elif isinstance(s, (xlc.For, xlc.While)):
-                for x in s.body:
+                for x in _stmts(s.body):
                     visit(x)
             elif isinstance(s, xlc.If):
-                for x in s.then:
+                for x in _stmts(s.then):
                     visit(x)
                 if isinstance(s.otherwise, xlc.If):
                     visit(s.otherwise)
                 elif s.otherwise:
-                    for x in s.otherwise:
+                    for x in _stmts(s.otherwise):
                         visit(x)
         for st in _stmts(fn.body):
             visit(st)
@@ -565,6 +565,8 @@ class WGSLCodegen(ParMapper, xlc.Codegen):
 class CUDACodegen(ParMapper, xlc.Codegen):
     """Emit CUDA __global__ kernels for @export functions."""
 
+    host = False  # --host: also emit the host launchers (allocate, launch, copy back)
+
     def param_decl(self, name: str, t: xlc.Type, restrict: bool = True) -> str:
         # nvcc compiles .cu as C++, where `restrict` is not a keyword
         if t.is_array:
@@ -574,6 +576,7 @@ class CUDACodegen(ParMapper, xlc.Codegen):
     def generate(self) -> str:
         self._red = 0
         fns: list[str] = []
+        launchers: list[str] = []
         for d in self.prog.decls:
             if isinstance(d, xlc.Fn) and not d.extern and not d.generics:
                 params, ret = self.ck.fns[d.name]
@@ -582,6 +585,7 @@ class CUDACodegen(ParMapper, xlc.Codegen):
                 self.lines = []
                 self.ind = 0
                 self._ren = {}
+                self._red = 0  # per function: "reduction emitted" is a property of this kernel
                 sig = ", ".join(self.param_decl(n, t) for n, t in params) or "void"
                 env = {n: t for n, t in params}
                 self._is_export = "export" in d.attrs
@@ -600,6 +604,8 @@ class CUDACodegen(ParMapper, xlc.Codegen):
                 self.gen_block(d.body, env, top=True)
                 self.ind -= 1
                 self.emit("}")
+                if self._is_export and self.host:
+                    launchers.extend(self.host_launcher(d.name, params, par, self._red > 0))
                 fns.extend(self.lines)
                 fns.append("")
         out = [
@@ -628,7 +634,46 @@ class CUDACodegen(ParMapper, xlc.Codegen):
                 out.extend(self.gen_struct(d))
                 out.append("")
         out.extend(fns)
+        if launchers:
+            out.append("// ----------------------------------------------------------------")
+            out.append("// host launchers: allocate, transfer, launch, copy back, free")
+            out.append("")
+            out.extend(launchers)
         return "\n".join(out) + "\n"
+
+    def host_launcher(self, name: str, params: list, par: bool, red: bool) -> list[str]:
+        """The host-side wrapper for one kernel: `int xl_launch_<name>(same args)`."""
+        arrays = [(n, t) for n, t in params if t.is_array]
+        if any(not t.is_array and t.base not in ("f32", "f64", "i32", "u32", "i64", "u64", "usize", "i8", "u8", "i16", "u16", "bool")
+               for _, t in params):
+            return [f"// xl_launch_{name}: not emitted (struct or pointer parameter)"]
+        T = 256
+        maxn = max([t.flat for _, t in arrays] or [1])
+        blocks = 1 if (red or not par) else min(max(1, (maxn + T - 1) // T), 4096)
+        threads = 1 if not par else T
+        sig = ", ".join(f"{self.ctype(t)} *{n}" if t.is_array else f"{self.ctype(t)} {n}" for n, t in params)
+        args = ", ".join(f"({self.ctype(t)} *)d_{n}" if t.is_array else n for n, t in params)
+        code = [f"// launch: dim3({blocks}), dim3({threads})" + (" - one block: the reduction is block-wide" if red else ""),
+                f"static int xl_launch_{name}({sig}) {{",
+                "  int _rc = 1;"]
+        for n, t in arrays:
+            code.append(f"  void *d_{n} = nullptr;")
+        for n, t in arrays:
+            code.append(f'  if (cudaMalloc(&d_{n}, sizeof({self.ctype(t)}) * {t.flat}) != cudaSuccess) goto done;')
+            code.append(f'  if (cudaMemcpy(d_{n}, {n}, sizeof({self.ctype(t)}) * {t.flat}, cudaMemcpyHostToDevice) != cudaSuccess) goto done;')
+        code.append(f"  xl_{name}<<<dim3({blocks}), dim3({threads})>>>({args});")
+        code.append("  if (cudaGetLastError() != cudaSuccess) goto done;")
+        code.append("  if (cudaDeviceSynchronize() != cudaSuccess) goto done;")
+        for n, t in arrays:
+            code.append(f'  if (cudaMemcpy({n}, d_{n}, sizeof({self.ctype(t)}) * {t.flat}, cudaMemcpyDeviceToHost) != cudaSuccess) goto done;')
+        code.append("  _rc = 0;")
+        code.append("done:")
+        for n, t in arrays:
+            code.append(f"  cudaFree(d_{n});")
+        code.append("  return _rc;")
+        code.append("}")
+        code.append("")
+        return code
 
     def gen_vec_for(self, s: xlc.For, env: dict[str, xlc.Type]) -> bool:
         return False
@@ -717,7 +762,7 @@ class CUDACodegen(ParMapper, xlc.Codegen):
 
 # --------------------------------------------------------------------------
 
-def compile_gpu_source(src: str, target: str = "wgsl") -> tuple[str, list[dict[str, Any]]]:
+def compile_gpu_source(src: str, target: str = "wgsl", host: bool = False) -> tuple[str, list[dict[str, Any]]]:
     prog = xlc.Parser(xlc.lex(src)).parse()
     ck = xlc.Checker(prog)
     ck.check()
@@ -725,6 +770,7 @@ def compile_gpu_source(src: str, target: str = "wgsl") -> tuple[str, list[dict[s
         cg: xlc.Codegen = WGSLCodegen(prog, ck)
     elif target == "cuda":
         cg = CUDACodegen(prog, ck)
+        cg.host = host
     else:
         raise xlc.XLError(f"unknown GPU target {target!r} (expected 'wgsl' or 'cuda')")
     code = cg.generate()
@@ -751,6 +797,8 @@ def main(argv: list[str]) -> int:
     ap.add_argument("input")
     ap.add_argument("-o", "--output", required=True)
     ap.add_argument("--target", choices=["wgsl", "cuda"], default="wgsl")
+    ap.add_argument("--host", action="store_true",
+                    help="cuda: also emit the host launchers (allocate, launch, copy back)")
     ap.add_argument("--manifest")
     args = ap.parse_args(argv)
     sources: dict[str, str] = {}
@@ -758,6 +806,10 @@ def main(argv: list[str]) -> int:
     ck = xlc.Checker(prog)
     ck.check()
     cg: xlc.Codegen = WGSLCodegen(prog, ck) if args.target == "wgsl" else CUDACodegen(prog, ck)
+    if args.host:
+        if args.target != "cuda":
+            raise xlc.XLError("--host is implemented for the cuda target only (the WebGPU host side would be JavaScript)")
+        cg.host = True
     code = cg.generate()
     with open(args.output, "w", encoding="utf-8") as f:
         f.write(code)
