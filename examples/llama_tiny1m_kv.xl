@@ -1,0 +1,233 @@
+// Llama-style XL inference kernel for shibatch/tiny1m.
+// Static model dimensions are intentionally pinned to the checkpoint config.
+// Weight layout is documented and produced by examples/hf_tiny1m.py.
+
+const SEQ: usize = 256
+const D: usize = 128
+const HEADS: usize = 2
+const HD: usize = 64
+const FF: usize = 352
+const VOCAB: usize = 512
+const LAYERS: usize = 4
+const EMB: usize = VOCAB * D
+const BASE: usize = EMB
+const LAYER_W: usize = 2 * D + 4 * D * D + 2 * FF * D + D * FF
+const NORM: usize = BASE + LAYERS * LAYER_W
+const LM: usize = NORM + D
+const WT: usize = LM + VOCAB * D
+
+fn matvec<M: usize, N: usize>(out: f32[M], w: f32[WT], off: usize, x: f32[N]) -> void {
+  for i in 0..M {
+    let acc: f32 = 0.0
+    for k in 0..N { acc += w[off + i * N + k] * x[k] }
+    out[i] = acc
+  }
+}
+
+fn rmsnorm(out: f32[D], x: f32[D], w: f32[WT], off: usize) -> void {
+  let ss: f32 = 0.0
+  for i in 0..D { ss += x[i] * x[i] }
+  let inv: f32 = 1.0 / sqrt(ss / f32(D) + 1e-6)
+  for i in 0..D { out[i] = x[i] * inv * w[off + i] }
+}
+
+// Llama RoPE applies rotate_half independently inside each attention head.
+// For head_dim=64, each head pairs its first 32 channels with its last 32.
+fn apply_rope(x: f32[D], pos: usize) -> void {
+  for hh in 0..HEADS {
+    let base: usize = hh * HD
+    for i in 0..(HD / 2) {
+      let angle: f32 = f32(pos) * exp(-f32(i) * 0.2878231366)
+      let c: f32 = cos(angle)
+      let s: f32 = sin(angle)
+      let a: f32 = x[base + i]
+      let b: f32 = x[base + i + HD / 2]
+      x[base + i] = a * c - b * s
+      x[base + i + HD / 2] = b * c + a * s
+    }
+  }
+}
+
+@export
+fn forward(logits: f32[VOCAB], tokens: usize[SEQ], length: usize, w: f32[WT]) -> void {
+  let h: f32[SEQ][D]
+  for s in 0..length {
+    for d in 0..D { h[s, d] = w[tokens[s] * D + d] }
+  }
+
+  for layer in 0..LAYERS {
+    let b: usize = BASE + layer * LAYER_W
+    let qoff: usize = b + D
+    let koff: usize = qoff + D * D
+    let voff: usize = koff + D * D
+    let ooff: usize = voff + D * D
+    let r2: usize = ooff + D * D
+    let goff: usize = r2 + D
+    let uoff: usize = goff + FF * D
+    let doff: usize = uoff + FF * D
+
+    let q: f32[SEQ][D]
+    let k: f32[SEQ][D]
+    let v: f32[SEQ][D]
+    for s in 0..length {
+      let n: f32[D]
+      rmsnorm(n, h[s], w, b)
+      matvec(q[s], w, qoff, n)
+      matvec(k[s], w, koff, n)
+      matvec(v[s], w, voff, n)
+      apply_rope(q[s], s)
+      apply_rope(k[s], s)
+    }
+
+    let a: f32[SEQ][D]
+    for hh in 0..HEADS {
+      let ho: usize = hh * HD
+      for s in 0..length {
+        let scores: f32[SEQ]
+        let mx: f32 = -1e30
+        for j in 0..length {
+          if j <= s {
+            let dot: f32 = 0.0
+            for d in 0..HD { dot += q[s, ho + d] * k[j, ho + d] }
+            scores[j] = dot * 0.125
+            if scores[j] > mx { mx = scores[j] }
+          } else {
+            scores[j] = -1e30
+          }
+        }
+        let total: f32 = 0.0
+        for j in 0..length {
+          if j <= s {
+            scores[j] = exp_fast(scores[j] - mx)
+            total += scores[j]
+          } else {
+            scores[j] = 0.0
+          }
+        }
+        for d in 0..HD {
+          let acc: f32 = 0.0
+          for j in 0..length { acc += (scores[j] / total) * v[j, ho + d] }
+          a[s, ho + d] = acc
+        }
+      }
+    }
+
+    for s in 0..length {
+      let o: f32[D]
+      matvec(o, w, ooff, a[s])
+      for d in 0..D { h[s, d] += o[d] }
+
+      let n2: f32[D]
+      let gate: f32[FF]
+      let up: f32[FF]
+      rmsnorm(n2, h[s], w, r2)
+      matvec(gate, w, goff, n2)
+      matvec(up, w, uoff, n2)
+      for f in 0..FF {
+        gate[f] = (gate[f] / (1.0 + exp_fast(-gate[f]))) * up[f]
+      }
+      let down: f32[D]
+      matvec(down, w, doff, gate)
+      for d in 0..D { h[s, d] += down[d] }
+    }
+  }
+
+  let hn: f32[D]
+  rmsnorm(hn, h[length - 1], w, NORM)
+  matvec(logits, w, LM, hn)
+}
+
+
+// Incremental causal attention over the caller-owned per-layer KV cache.
+// Cache entries contain RoPE-transformed keys and unmodified values.
+fn attn_decode(out: f32[D], q: f32[D],
+               k_cache: f32[LAYERS][SEQ][D],
+               v_cache: f32[LAYERS][SEQ][D],
+               layer: usize, pos: usize) -> void {
+  for hh in 0..HEADS {
+    let ho: usize = hh * HD
+    let scores: f32[SEQ]
+    let mx: f32 = -1e30
+    for j in 0..(pos + 1) {
+      let dot: f32 = 0.0
+      for d in 0..HD {
+        dot += q[ho + d] * k_cache[layer, j, ho + d]
+      }
+      scores[j] = dot * 0.125
+      if scores[j] > mx { mx = scores[j] }
+    }
+    let total: f32 = 0.0
+    for j in 0..(pos + 1) {
+      scores[j] = exp_fast(scores[j] - mx)
+      total += scores[j]
+    }
+    for d in 0..HD {
+      let acc: f32 = 0.0
+      for j in 0..(pos + 1) {
+        acc += (scores[j] / total) * v_cache[layer, j, ho + d]
+      }
+      out[ho + d] = acc
+    }
+  }
+}
+
+// Process exactly one token at absolute position pos. The caller owns and
+// initializes caches, and must call positions monotonically from zero.
+// K is rotated before storage; V is stored unchanged, matching Llama RoPE.
+@export
+fn decode(logits: f32[VOCAB], token: usize, pos: usize, w: f32[WT],
+          k_cache: f32[LAYERS][SEQ][D],
+          v_cache: f32[LAYERS][SEQ][D]) -> void {
+  let h: f32[D]
+  for d in 0..D { h[d] = w[token * D + d] }
+
+  for layer in 0..LAYERS {
+    let b: usize = BASE + layer * LAYER_W
+    let qoff: usize = b + D
+    let koff: usize = qoff + D * D
+    let voff: usize = koff + D * D
+    let ooff: usize = voff + D * D
+    let r2: usize = ooff + D * D
+    let goff: usize = r2 + D
+    let uoff: usize = goff + FF * D
+    let doff: usize = uoff + FF * D
+
+    let n: f32[D]
+    let q: f32[D]
+    let k: f32[D]
+    let v: f32[D]
+    rmsnorm(n, h, w, b)
+    matvec(q, w, qoff, n)
+    matvec(k, w, koff, n)
+    matvec(v, w, voff, n)
+    apply_rope(q, pos)
+    apply_rope(k, pos)
+    for d in 0..D {
+      k_cache[layer, pos, d] = k[d]
+      v_cache[layer, pos, d] = v[d]
+    }
+
+    let a: f32[D]
+    attn_decode(a, q, k_cache, v_cache, layer, pos)
+    let o: f32[D]
+    matvec(o, w, ooff, a)
+    for d in 0..D { h[d] += o[d] }
+
+    let n2: f32[D]
+    let gate: f32[FF]
+    let up: f32[FF]
+    rmsnorm(n2, h, w, r2)
+    matvec(gate, w, goff, n2)
+    matvec(up, w, uoff, n2)
+    for f in 0..FF {
+      gate[f] = (gate[f] / (1.0 + exp_fast(-gate[f]))) * up[f]
+    }
+    let down: f32[D]
+    matvec(down, w, doff, gate)
+    for d in 0..D { h[d] += down[d] }
+  }
+
+  let hn: f32[D]
+  rmsnorm(hn, h, w, NORM)
+  matvec(logits, w, LM, hn)
+}
