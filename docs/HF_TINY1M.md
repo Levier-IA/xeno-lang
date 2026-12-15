@@ -71,6 +71,27 @@ apples-to-apples throughput comparison. Per-token decode latency is the
 meaningful steady-state comparison. Timings are informational and hardware-
 dependent; CI gates numerical parity, not a speed claim.
 
+### Initial KV-cache result
+
+The first GitHub Actions run passed on 2026-12-15
+([run 49426090886](https://github.com/bahira/xeno-lang/actions/runs/49426090886)).
+With the pinned checkpoint, prompt `Tom and Jerry are ` (11 tokens), and
+8 generated tokens:
+
+- Maximum absolute logit error across the prompt and generated steps:
+  `1.001358e-05`.
+- Cosine similarity on the prompt's final-position logits: `0.999999940`.
+- Greedy sequence: `337, 299, 322, 265, 282, 295, 433, 426`; XL and PyTorch
+  agreed at every checked step.
+- XL sequential cache-fill prefill: `1.558 ms`; PyTorch batched prefill:
+  `1.667 ms`. These prefill paths are not equivalent.
+- Median steady-state decode: XL `0.147 ms/token`; PyTorch
+  `0.928 ms/token`; observed ratio `6.291x` on that CI runner.
+
+This is an initial measurement from one hosted CI environment, not a
+portable performance guarantee. Re-run the benchmark on target hardware
+before making deployment decisions.
+
 Quantized formats, grouped-query attention and GPU execution remain out of
 scope.
 
