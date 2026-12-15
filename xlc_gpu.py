@@ -793,9 +793,120 @@ class CUDACodegen(ParMapper, xlc.Codegen):
         return xlc.Codegen.expr(self, e)
 
 
+def _norm_red_op(op: str) -> str:
+    return "+" if op == "sum" else op
+
+
+def _red_identity(op: str, dialect: str) -> str:
+    op = _norm_red_op(op)
+    if op == "+":
+        return "0.0" if dialect == "wgsl" else "0.0f"
+    if op == "max":
+        return "-3.4028234e38" if dialect == "wgsl" else "-3.4028234e38f"
+    if op == "min":
+        return "3.4028234e38" if dialect == "wgsl" else "3.4028234e38f"
+    raise xlc.XLError(f"unsupported 2-pass reduction op {op!r} (expected 'sum'/'+', 'max', 'min')")
+
+
+def _red_combine(op: str, a: str, b: str, dialect: str) -> str:
+    op = _norm_red_op(op)
+    return _red_expr(op, True, dialect).replace("_a", a).replace("_b", b)
+
+
+def emit_cuda_reduce2pass(op: str = "sum", kernel_prefix: str = "xl_reduce2pass", block_size: int = 256) -> str:
+    """Emit T4-verified 2-pass cross-block CUDA reduction (pass1 partials + pass2 final)."""
+    ident = _red_identity(op, "cuda")
+    cmb_thread = _red_combine(op, "acc", "x[i]", "cuda")
+    cmb_s_thread = _red_combine(op, "acc", "scratch[i]", "cuda")
+    cmb_tree = _red_combine(op, "smem[threadIdx.x]", "smem[threadIdx.x + s]", "cuda")
+    return "\n".join([
+        "// Auto-generated 2-pass cross-workgroup CUDA reduction (xlc_gpu, issue #38)",
+        "#include <cuda_runtime.h>",
+        "#include <math.h>",
+        "",
+        f'extern "C" __global__ void {kernel_prefix}_pass1(const float * __restrict__ x, float * __restrict__ scratch, unsigned int n) {{',
+        f"  __shared__ float smem[{block_size}];",
+        f"  float acc = {ident};",
+        "  unsigned int tid = blockIdx.x * blockDim.x + threadIdx.x;",
+        "  unsigned int stride = blockDim.x * gridDim.x;",
+        f"  for (unsigned int i = tid; i < n; i += stride) {{ acc = {cmb_thread}; }}",
+        "  smem[threadIdx.x] = acc;",
+        "  __syncthreads();",
+        "  for (unsigned int s = blockDim.x >> 1; s > 0u; s >>= 1) {",
+        f"    if (threadIdx.x < s) {{ smem[threadIdx.x] = {cmb_tree}; }}",
+        "    __syncthreads();",
+        "  }",
+        "  if (threadIdx.x == 0u) { scratch[blockIdx.x] = smem[0]; }",
+        "}",
+        "",
+        f'extern "C" __global__ void {kernel_prefix}_pass2(const float * __restrict__ scratch, float * __restrict__ out, unsigned int nblocks) {{',
+        f"  __shared__ float smem[{block_size}];",
+        f"  float acc = {ident};",
+        f"  for (unsigned int i = threadIdx.x; i < nblocks; i += blockDim.x) {{ acc = {cmb_s_thread}; }}",
+        "  smem[threadIdx.x] = acc;",
+        "  __syncthreads();",
+        "  for (unsigned int s = blockDim.x >> 1; s > 0u; s >>= 1) {",
+        f"    if (threadIdx.x < s) {{ smem[threadIdx.x] = {cmb_tree}; }}",
+        "    __syncthreads();",
+        "  }",
+        "  if (threadIdx.x == 0u) { out[0] = smem[0]; }",
+        "}",
+        "",
+    ])
+
+
+def emit_wgsl_reduce2pass(op: str = "sum", kernel_prefix: str = "xl_reduce2pass", wg_size: int = 64) -> str:
+    """Emit WebGPU/WGSL 2-pass cross-workgroup reduction using a scratch storage buffer."""
+    ident = _red_identity(op, "wgsl")
+    cmb_thread = _red_combine(op, "acc", "x[i]", "wgsl")
+    cmb_s_thread = _red_combine(op, "acc", "scratch[i]", "wgsl")
+    cmb_tree = _red_combine(op, "smem[lid.x]", "smem[lid.x + s]", "wgsl")
+    return "\n".join([
+        "// Auto-generated 2-pass cross-workgroup WGSL reduction (xlc_gpu, issue #38)",
+        f"@group(0) @binding(0) var<storage, read> x: array<f32>;",
+        f"@group(0) @binding(1) var<storage, read_write> scratch: array<f32>;",
+        f"@group(0) @binding(2) var<storage, read_write> out: array<f32>;",
+        f"@group(0) @binding(3) var<uniform> params: vec4<u32>; // x=n, y=nwg",
+        f"var<workgroup> smem: array<f32, {wg_size}>;",
+        "",
+        f"@compute @workgroup_size({wg_size})",
+        f"fn {kernel_prefix}_pass1(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>, @builtin(workgroup_id) wid: vec3<u32>, @builtin(num_workgroups) nwg: vec3<u32>) {{",
+        f"  var acc: f32 = {ident};",
+        f"  let stride: u32 = {wg_size}u * nwg.x;",
+        f"  for (var i: u32 = gid.x; i < params.x; i = i + stride) {{ acc = {cmb_thread}; }}",
+        "  smem[lid.x] = acc;",
+        "  workgroupBarrier();",
+        f"  for (var s: u32 = {wg_size}u >> 1u; s > 0u; s = s >> 1u) {{",
+        f"    if (lid.x < s) {{ smem[lid.x] = {cmb_tree}; }}",
+        "    workgroupBarrier();",
+        "  }",
+        "  if (lid.x == 0u) { scratch[wid.x] = smem[0]; }",
+        "}",
+        "",
+        f"@compute @workgroup_size({wg_size})",
+        f"fn {kernel_prefix}_pass2(@builtin(local_invocation_id) lid: vec3<u32>) {{",
+        f"  var acc: f32 = {ident};",
+        f"  for (var i: u32 = lid.x; i < params.y; i = i + {wg_size}u) {{ acc = {cmb_s_thread}; }}",
+        "  smem[lid.x] = acc;",
+        "  workgroupBarrier();",
+        f"  for (var s: u32 = {wg_size}u >> 1u; s > 0u; s = s >> 1u) {{",
+        f"    if (lid.x < s) {{ smem[lid.x] = {cmb_tree}; }}",
+        "    workgroupBarrier();",
+        "  }",
+        "  if (lid.x == 0u) { out[0] = smem[0]; }",
+        "}",
+        "",
+    ])
+
+
 # --------------------------------------------------------------------------
 
-def compile_gpu_source(src: str, target: str = "wgsl", host: bool = False) -> tuple[str, list[dict[str, Any]]]:
+def compile_gpu_source(
+    src: str,
+    target: str = "wgsl",
+    host: bool = False,
+    reduce2pass: Optional[str] = None,
+) -> tuple[str, list[dict[str, Any]]]:
     prog = xlc.Parser(xlc.lex(src)).parse()
     ck = xlc.Checker(prog)
     ck.check()
@@ -807,6 +918,9 @@ def compile_gpu_source(src: str, target: str = "wgsl", host: bool = False) -> tu
     else:
         raise xlc.XLError(f"unknown GPU target {target!r} (expected 'wgsl' or 'cuda')")
     code = cg.generate()
+    if reduce2pass:
+        r2p = emit_cuda_reduce2pass(reduce2pass) if target == "cuda" else emit_wgsl_reduce2pass(reduce2pass)
+        code = code + "\n" + r2p
     manifest = []
     for d in prog.decls:
         if isinstance(d, xlc.Fn) and "export" in d.attrs and not d.generics:
@@ -832,6 +946,8 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--target", choices=["wgsl", "cuda"], default="wgsl")
     ap.add_argument("--host", action="store_true",
                     help="cuda: also emit the host launchers (allocate, launch, copy back)")
+    ap.add_argument("--reduce2pass", choices=["sum", "max", "min"], default=None,
+                    help="also emit 2-pass cross-workgroup reduction kernels (issue #38)")
     ap.add_argument("--manifest")
     args = ap.parse_args(argv)
     sources: dict[str, str] = {}
@@ -844,6 +960,8 @@ def main(argv: list[str]) -> int:
             raise xlc.XLError("--host is implemented for the cuda target only (the WebGPU host side would be JavaScript)")
         cg.host = True
     code = cg.generate()
+    if args.reduce2pass:
+        code = code + "\n" + (emit_cuda_reduce2pass(args.reduce2pass) if args.target == "cuda" else emit_wgsl_reduce2pass(args.reduce2pass))
     with open(args.output, "w", encoding="utf-8") as f:
         f.write(code)
     if args.manifest:

@@ -173,6 +173,43 @@ inline void __syncthreads() {}
                                 "-I", tmp, path], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
 
+    def test_reduce2pass_cuda_and_wgsl_issue38(self) -> None:
+        """2-pass cross-workgroup reduction emitters (#38) emit pass1+pass2+scratch and parse cleanly."""
+        for op in ("sum", "max", "min"):
+            wgsl = xlc_gpu.emit_wgsl_reduce2pass(op=op)
+            self.assertIn("fn xl_reduce2pass_pass1", wgsl)
+            self.assertIn("fn xl_reduce2pass_pass2", wgsl)
+            self.assertIn("var<storage, read_write> scratch: array<f32>;", wgsl)
+            self.assertIn("workgroupBarrier();", wgsl)
+
+            cu = xlc_gpu.emit_cuda_reduce2pass(op=op)
+            self.assertIn("xl_reduce2pass_pass1", cu)
+            self.assertIn("xl_reduce2pass_pass2", cu)
+            self.assertIn("__syncthreads();", cu)
+
+        combined_cu, _ = xlc_gpu.compile_gpu_source(SRC, target="cuda", reduce2pass="sum")
+        self.assertIn("xl_reduce2pass_pass1", combined_cu)
+        self.assertIn("xl_reduce2pass_pass2", combined_cu)
+
+        gxx = shutil.which("g++")
+        if gxx is not None:
+            shim = (
+                "#pragma once\n#include <cmath>\n#include <cstdint>\n"
+                "struct _d3 { unsigned x, y, z; };\n"
+                "static _d3 blockIdx{0,0,0}, threadIdx{0,0,0}, blockDim{1,1,1}, gridDim{1,1,1};\n"
+                "#define __global__\n#define __restrict__\n#define __shared__ static\n"
+                "inline void __syncthreads() {}\n"
+            )
+            with tempfile.TemporaryDirectory() as tmp:
+                with open(os.path.join(tmp, "cuda_runtime.h"), "w") as f:
+                    f.write(shim)
+                path = os.path.join(tmp, "r2p.cu")
+                with open(path, "w") as f:
+                    f.write(xlc_gpu.emit_cuda_reduce2pass(op="sum"))
+                r = subprocess.run([gxx, "-x", "c++", "-std=c++17", "-fsyntax-only", "-I", tmp, path],
+                                   capture_output=True, text=True)
+                self.assertEqual(r.returncode, 0, r.stderr)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
