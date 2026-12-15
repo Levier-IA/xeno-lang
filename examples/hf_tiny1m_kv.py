@@ -126,6 +126,7 @@ def torch_model():
         REPO_ID, subfolder="hf", revision=REVISION, dtype=torch.float32,
     ).to("cpu")
     model.eval()
+    print(f"torch_attention_implementation={getattr(model.config, '_attn_implementation', 'unknown')}")
     cache_arg = "cache" if "cache" in inspect.signature(model.forward).parameters else "past_key_values"
     return torch, model, cache_arg
 
