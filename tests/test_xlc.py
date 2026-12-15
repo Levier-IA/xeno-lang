@@ -917,6 +917,9 @@ fn rowsum(v: &f32[2][4]) -> f32 {
   for i in 0..2 { for j in 0..4 { s += v[i, j] } }
   return s
 }
+fn scale(v: &f32[4], k: f32) {
+  for i in 0..4 { v[i] = v[i] * k }
+}
 @export
 fn g(x: f32[8]) -> f32 { return sum4(x[2..6]) + sum4(x[0..4]) }
 @export
@@ -925,6 +928,11 @@ fn nested(x: f32[8]) -> f32 { return first2(x[3..7][1..3]) }
 fn disjoint(x: f32[8]) -> f32 { return sum4(x[0..4]) + sum4(x[4..8]) }
 @export
 fn rows(m: f32[4][4]) -> f32 { return rowsum(m[1..3]) }
+@export
+fn writeback(x: f32[8]) -> f32 {
+  scale(x[2..6], 2.0)
+  return x[2] + x[5]
+}
 """
         driver = """
 #include <stdio.h>
@@ -932,6 +940,7 @@ float xl_g(float *x);
 float xl_nested(float *x);
 float xl_disjoint(float *x);
 float xl_rows(float *m);
+float xl_writeback(float *x);
 int main(void) {
     float x[8] = {1,2,3,4,5,6,7,8};
     float m[4][4] = {{1,2,3,4},{5,6,7,8},{9,10,11,12},{13,14,15,16}};
@@ -939,7 +948,11 @@ int main(void) {
           && xl_nested(x) == 56.0f   /* x[3..7][1..3] is x[4..6]: 5*10+6 */
           && xl_disjoint(x) == 36.0f /* (1+2+3+4) + (5+6+7+8) */
           && xl_rows((float *)m) == 68.0f; /* rows 1..2: 5+..+12 */
-    printf("%f %f %f %f\\n", xl_g(x), xl_nested(x), xl_disjoint(x), xl_rows((float *)m));
+    float y[8] = {1,2,3,4,5,6,7,8};
+    ok = ok && xl_writeback(y) == 18.0f && y[2] == 6.0f && y[5] == 12.0f
+            && y[0] == 1.0f && y[6] == 7.0f;  /* only 2..6 was written */
+    printf("%f %f %f %f %f\\n", xl_g(x), xl_nested(x), xl_disjoint(x),
+           xl_rows((float *)m), xl_writeback(y));
     return ok ? 0 : 1;
 }
 """
