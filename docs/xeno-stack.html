@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XENO Stack - choose the right package</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #0b0d10; color: #e6e8eb;
+         font: 16px/1.6 system-ui, -apple-system, Segoe UI, sans-serif; }
+  main { max-width: 880px; margin: 0 auto; padding: 48px 24px; }
+  h1 { font-size: 2rem; margin: 0 0 .25em; letter-spacing: -.02em; }
+  h2 { margin: 2.2em 0 .6em; font-size: 1.25rem; }
+  p.lead { color: #a7adb5; margin: 0 0 1em; }
+  a { color: #58a6ff; }
+  code { background: #11151a; border: 1px solid #232830; border-radius: 5px; padding: 1px 5px;
+         font: 13px Consolas, monospace; }
+  pre { background: #11151a; border: 1px solid #232830; border-radius: 10px; padding: 14px 16px; overflow-x: auto; }
+  pre code { border: 0; padding: 0; }
+  table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: .94em; }
+  th, td { border: 1px solid #232830; padding: 8px 12px; text-align: left; vertical-align: top; }
+  th { background: #11151a; }
+  .layers { display: grid; gap: 10px; margin: 18px 0 8px; }
+  .layer { border: 1px solid #232830; border-radius: 12px; padding: 14px 18px; background: #11151a; }
+  .layer strong { color: #58a6ff; }
+  .layer span { color: #a7adb5; }
+  footer { margin-top: 3em; color: #6b7280; font-size: .85em; }
+</style>
+</head>
+<body>
+<main>
+  <p><a href="index.html">&larr; XL home</a></p>
+  <h1>XENO Stack</h1>
+  <p class="lead">Four layers, one idea: AI weights and activations should move compressed,
+  be searched in compressed space, and be executed by kernels compiled from one small language.
+  This page says which package does what - start at the table, not at the repo list.</p>
+
+  <h2>The four layers</h2>
+  <div class="layers">
+    <div class="layer"><strong>Compress</strong> - <span>XENO: bit-exact lossless BF16 compression, the codec, the Python bindings, the transparent filesystem and the CUDA decoder.</span></div>
+    <div class="layer"><strong>Retrieve</strong> - <span>XPv4: exact top-k in compressed space, page/chunk pruning with a brute-force oracle at every step.</span></div>
+    <div class="layer"><strong>Execute</strong> - <span>XL and SpearVM: a compiler to C99 with SIMD codegen, a 77-kernel parity suite, and a CPU SIMD runtime with autodiff + Adam.</span></div>
+    <div class="layer"><strong>Generate</strong> - <span>SPEAR: symbolic regression that discovers closed-form kernels and exports them to C99 / WebAssembly / PyTorch.</span></div>
+  </div>
+
+  <h2>Choose the right package</h2>
+  <table>
+    <tr><th>I want to...</th><th>Use</th><th>Entry point</th></tr>
+    <tr><td>compile a small AI-native language to C99</td><td><a href="https://github.com/bahira/xeno-lang">xeno-lang</a></td><td><code>pip install xl-lang</code> then <code>xlc --version</code></td></tr>
+    <tr><td>compress BF16 weights losslessly from Python</td><td><a href="https://github.com/bahira/xenocodec">xenocodec</a></td><td><code>pip install xenocodec</code>, <code>import xeno_py</code></td></tr>
+    <tr><td>read <code>.xeno</code> files unchanged from any app</td><td><a href="https://github.com/bahira/xeno-osfs">xeno-osfs</a></td><td>repo (Linux LD_PRELOAD / Windows IAT)</td></tr>
+    <tr><td>decode <code>.xnt</code> on the GPU</td><td><a href="https://github.com/bahira/xnt-gpu">xnt-gpu</a></td><td>repo (CUDA, sm_75)</td></tr>
+    <tr><td>route 2^20 tokens to top-M experts at D=128</td><td><a href="https://github.com/bahira/xpv4-moe-d128">xpv4-moe-d128</a></td><td>repo + <code>lib/xpv4.xl</code></td></tr>
+    <tr><td>train a small MLP with Adam on CPU</td><td><a href="https://github.com/bahira/SpearVM">SpearVM</a></td><td><code>pip install spur-math</code></td></tr>
+    <tr><td>discover a closed-form kernel</td><td><a href="https://github.com/bahira/superspear">superspear</a></td><td><code>npm install spear-kernels</code></td></tr>
+    <tr><td>run inference with exact-int margin tables</td><td><a href="https://github.com/bahira/omega-inference">omega-inference</a></td><td><code>pip install omega-inference</code></td></tr>
+  </table>
+
+  <h2>Start here</h2>
+  <pre><code>pip install xl-lang
+xlc --version                          # xlc 1.4.2
+python examples/build.py train_mlp     # a real training loop: loss 4.61 -> 1.55
+python examples/build.py xeno_demo     # the codec, 9 bits/weight
+python examples/build.py xpv4_demo     # top-k with 15 of 16 pages pruned</code></pre>
+  <p>Every number above comes from a run: the <a href="https://github.com/bahira/xeno-lang/blob/main/docs/RESULTS_50.md">77-kernel report</a>,
+  the <a href="https://github.com/bahira/xeno-lang/blob/main/docs/CI.md">CI proof</a>, and the per-repo parity tests.</p>
+
+  <footer>MIT licensed research project - <a href="https://github.com/bahira">github.com/bahira</a>.
+  Not every repository is listed: this page covers the ones with a package or a documented use case.</footer>
+</main>
+</body>
+</html>
