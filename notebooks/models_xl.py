@@ -48,6 +48,14 @@ class Config:
     bias: bool = True     # q/k/v biases (Qwen2 family)
     tied: bool = False    # lm_head shares the embedding
     eps: float = 1e-6
+    layer_types: tuple[str, ...] = ()   # per layer "attn" or "conv"; empty = all "attn"
+    conv_k: int = 3                    # depthwise conv width (LFM2 conv_L_cache)
+    conv_bias: bool = False            # biases in the conv block (in_proj/conv/out_proj)
+    qk_norm: bool = False              # per-head RMSNorm on q and k before RoPE (LFM2)
+
+
+def layer_types(c: Config) -> tuple[str, ...]:
+    return c.layer_types or ("attn",) * c.NL
 
 
 # --------------------------------------------------------------------------
@@ -58,35 +66,46 @@ def layout(c: Config) -> dict:
     """Offsets (in floats) of every weight inside the flat array.
 
     tok_emb [V][D]
-    per layer: rms1 [D], wq [D][D], bq [D], wk [KV][D], bk [KV],
-               wv [KV][D], bv [KV], wo [D][D], rms2 [D],
-               wgate [FF][D], wup [FF][D], wdown [D][FF]
+    per layer (type-dependent order, L[i] holds the absolute offsets):
+      common  rms1 [D] ... rms2 [D], wgate [FF][D], wup [FF][D], wdown [D][FF]
+      attn    wq [D][D], wk [KV][D], wv [KV][D], wo [D][D],
+              (bq [D], bk [KV], bv [KV]) if bias, (qn [HD], kn [HD]) if qk_norm
+      conv    win [3D][D], wcv [D][K], wout [D][D],
+              (bin [3D], bcv [D], bout [D]) if conv_bias
     rms [D], lm_head [V][D] (absent when tied: it reuses tok_emb)
     """
     KV = c.NKV * c.HD
     assert c.D == c.NH * c.HD, "D must be NH * HD"
     assert 0 < c.NKV <= c.NH and c.NH % c.NKV == 0, "NH must be a multiple of NKV"
     B = 1 if c.bias else 0
-    off = {}
+    CB = 1 if c.conv_bias else 0
+    K = max(c.conv_k, 1)
+    off: dict = {"CK": K}
     o = c.V * c.D
     off["EMB"] = 0
-    off["LAYER_W"] = (c.D + c.D * c.D + B * c.D
-                      + KV * c.D + B * KV
-                      + KV * c.D + B * KV
-                      + c.D * c.D + c.D
-                      + 2 * c.FF * c.D + c.D * c.FF)
-    names = [
-        ("R1", c.D), ("WQ", c.D * c.D), ("BQ", B * c.D),
-        ("WK", KV * c.D), ("BK", B * KV),
-        ("WV", KV * c.D), ("BV", B * KV),
-        ("WO", c.D * c.D), ("R2", c.D),
-        ("GATE", c.FF * c.D), ("UP", c.FF * c.D), ("DOWN", c.D * c.FF),
-    ]
-    for name, n in names:
-        off[name] = o
-        o += n
-    assert o == c.V * c.D + off["LAYER_W"], "layout and LAYER_W disagree"
-    off["NORM"] = c.V * c.D + c.NL * off["LAYER_W"]
+    layers = []
+    for t in layer_types(c):
+        li = {"R1": o}
+        o += c.D
+        if t == "attn":
+            for name, n in (("WQ", c.D * c.D), ("WK", KV * c.D), ("WV", KV * c.D), ("WO", c.D * c.D),
+                            ("BQ", B * c.D), ("BK", B * KV), ("BV", B * KV),
+                            ("QN", c.HD if c.qk_norm else 0), ("KN", c.HD if c.qk_norm else 0)):
+                li[name] = o
+                o += n
+        else:
+            for name, n in (("WIN", 3 * c.D * c.D), ("WCV", c.D * K), ("WOUT", c.D * c.D),
+                            ("BIN", CB * 3 * c.D), ("BCV", CB * c.D), ("BOUT", CB * c.D)):
+                li[name] = o
+                o += n
+        li["R2"] = o
+        o += c.D
+        for name, n in (("GATE", c.FF * c.D), ("UP", c.FF * c.D), ("DOWN", c.D * c.FF)):
+            li[name] = o
+            o += n
+        layers.append(li)
+    off["L"] = layers
+    off["NORM"] = o
     off["LM"] = off["EMB"] if c.tied else off["NORM"] + c.D
     off["WT"] = off["NORM"] + c.D + (0 if c.tied else c.V * c.D)
     off["SCALE"] = 1.0 / np.sqrt(c.HD)
@@ -118,28 +137,26 @@ const EPS: f32 = {eps}
 const HALF: usize = HD / 2
 
 const EMB: usize = {EMB}
-const LAYER_W: usize = {LAYER_W}
 const NORM: usize = {NORM}
 const LM: usize = {LM}
 const WT: usize = {WT}
-const R1: usize = {R1}
-const WQ: usize = {WQ}
-const BQ: usize = {BQ}
-const WK: usize = {WK}
-const BK: usize = {BK}
-const WV: usize = {WV}
-const BV: usize = {BV}
-const WO: usize = {WO}
-const R2: usize = {R2}
-const GATE: usize = {GATE}
-const UP: usize = {UP}
-const DOWN: usize = {DOWN}
+const CK: usize = {CK}
+const CK1: usize = CK - 1
+const W3: usize = 3 * D
 
 fn rmsnorm(out: f32[D], x: f32[D], w: f32[WT], off: usize) -> void {{
   let s: f32 = 0.0
   for d in 0..D {{ s += x[d] * x[d] }}
   let rs: f32 = sqrt(s / f32(D) + EPS)
   for d in 0..D {{ out[d] = x[d] / rs * w[off + d] }}
+}}
+
+// RMSNorm of one head (LFM2 q/k norm): x at `xo`, weights at `off`, HD wide
+fn rmsnorm_hd<S: usize>(x: f32[S], xo: usize, w: f32[WT], off: usize) -> void {{
+  let s: f32 = 0.0
+  for d in 0..HD {{ s += x[xo + d] * x[xo + d] }}
+  let rs: f32 = sqrt(s / f32(HD) + EPS)
+  for d in 0..HD {{ x[xo + d] = x[xo + d] / rs * w[off + d] }}
 }}
 
 fn matvec<M: usize, N: usize>(out: f32[M], w: f32[WT], off: usize, x: f32[N]) -> void {{
@@ -197,42 +214,10 @@ fn attention(out: f32[D], q: f32[D], kc: f32[NL][SMAX][KV], vc: f32[NL][SMAX][KV
 
 @export
 fn forward(logits: f32[V], hn_out: f32[D], tok: usize[1], pos: usize[1], w: f32[WT],
-           kc: f32[NL][SMAX][KV], vc: f32[NL][SMAX][KV]) -> void {{
+           kc: f32[NL][SMAX][KV], vc: f32[NL][SMAX][KV], cc: f32[NL][CK][D]) -> void {{
   let h: f32[D]
   for d in 0..D {{ h[d] = w[tok[0] * D + d] }}
-  for layer in 0..NL {{
-    let b: usize = EMB + layer * LAYER_W
-    let n: f32[D]
-    rmsnorm(n, h, w, b + R1)
-    let q: f32[D]
-    let k: f32[KV]
-    let v: f32[KV]
-    matvec(q, w, b + WQ, n)
-    matvec(k, w, b + WK, n)
-    matvec(v, w, b + WV, n)
-{bias}
-    for hh in 0..NH {{ rope(q, pos[0], hh * HD) }}
-    for hh in 0..NKV {{ rope(k, pos[0], hh * HD) }}
-    for d in 0..KV {{
-      kc[layer][pos[0]][d] = k[d]
-      vc[layer][pos[0]][d] = v[d]
-    }}
-    let att: f32[D]
-    attention(att, q, kc, vc, layer, pos[0] + 1)
-    let o: f32[D]
-    matvec(o, w, b + WO, att)
-    for d in 0..D {{ h[d] += o[d] }}
-    let n2: f32[D]
-    rmsnorm(n2, h, w, b + R2)
-    let g: f32[FF]
-    let u: f32[FF]
-    matvec(g, w, b + GATE, n2)
-    matvec(u, w, b + UP, n2)
-    for f in 0..FF {{ g[f] = g[f] / (1.0 + exp_fast(-g[f])) * u[f] }}
-    let m: f32[D]
-    matvec(m, w, b + DOWN, g)
-    for d in 0..D {{ h[d] += m[d] }}
-  }}
+{body}
   let hn: f32[D]
   rmsnorm(hn, h, w, NORM)
   for d in 0..D {{ hn_out[d] = hn[d] }}
@@ -240,19 +225,103 @@ fn forward(logits: f32[V], hn_out: f32[D], tok: usize[1], pos: usize[1], w: f32[
 }}
 """
 
-BIAS_BLOCK = ("    addb(q, w, b + BQ)\n"
-              "    addb(k, w, b + BK)\n"
-              "    addb(v, w, b + BV)")
+
+# Layer snippets: XL braces are doubled because these go through .format().
+# Variable names carry the layer index so the unrolled layers never collide.
+
+ATTN_LAYER = """
+  // layer {i}: attention
+  let n{i}: f32[D]
+  rmsnorm(n{i}, h, w, {R1})
+  let q{i}: f32[D]
+  let k{i}: f32[KV]
+  let v{i}: f32[KV]
+  matvec(q{i}, w, {WQ}, n{i})
+  matvec(k{i}, w, {WK}, n{i})
+  matvec(v{i}, w, {WV}, n{i})
+{bias}
+{qknorm}
+  for hh in 0..NH {{ rope(q{i}, pos[0], hh * HD) }}
+  for hh in 0..NKV {{ rope(k{i}, pos[0], hh * HD) }}
+  for d in 0..KV {{
+    kc[{i}][pos[0]][d] = k{i}[d]
+    vc[{i}][pos[0]][d] = v{i}[d]
+  }}
+  let att{i}: f32[D]
+  attention(att{i}, q{i}, kc, vc, {i}, pos[0] + 1)
+  let o{i}: f32[D]
+  matvec(o{i}, w, {WO}, att{i})
+  for d in 0..D {{ h[d] += o{i}[d] }}
+"""
+
+CONV_LAYER = """
+  // layer {i}: short convolution (depthwise, causal, width CK)
+  let n{i}: f32[D]
+  rmsnorm(n{i}, h, w, {R1})
+  let bc{i}: f32[W3]
+  matvec(bc{i}, w, {WIN}, n{i})
+{bin}
+  let gx{i}: f32[D]
+  for d in 0..D {{ gx{i}[d] = bc{i}[d] * bc{i}[2 * D + d] }}
+  for d in 0..D {{
+    for j in 0..CK1 {{ cc[{i}][j][d] = cc[{i}][j + 1][d] }}
+    cc[{i}][CK1][d] = gx{i}[d]
+  }}
+  let cv{i}: f32[D]
+  for d in 0..D {{
+    let acc: f32 = 0.0
+    for j in 0..CK {{ acc += w[{WCV} + d * CK + j] * cc[{i}][j][d] }}
+{bcv}
+    cv{i}[d] = acc * bc{i}[D + d]
+  }}
+  let o{i}: f32[D]
+  matvec(o{i}, w, {WOUT}, cv{i})
+{bout}
+  for d in 0..D {{ h[d] += o{i}[d] }}
+"""
+
+MLP_LAYER = """
+  let n2{i}: f32[D]
+  rmsnorm(n2{i}, h, w, {R2})
+  let g{i}: f32[FF]
+  let u{i}: f32[FF]
+  matvec(g{i}, w, {GATE}, n2{i})
+  matvec(u{i}, w, {UP}, n2{i})
+  for f in 0..FF {{ g{i}[f] = g{i}[f] / (1.0 + exp_fast(-g{i}[f])) * u{i}[f] }}
+  let m{i}: f32[D]
+  matvec(m{i}, w, {DOWN}, g{i})
+  for d in 0..D {{ h[d] += m{i}[d] }}
+"""
 
 
 def xl_source(c: Config) -> str:
     off = layout(c)
+    parts = []
+    for i, t in enumerate(layer_types(c)):
+        # offsets are usize in the XL signatures, and bare literals are i32
+        li = {k: f"usize({v})" for k, v in off["L"][i].items()}
+        if t == "attn":
+            bias = ""
+            if c.bias:
+                bias = (f"  addb(q{i}, w, {li['BQ']})\n"
+                        f"  addb(k{i}, w, {li['BK']})\n"
+                        f"  addb(v{i}, w, {li['BV']})")
+            qknorm = ""
+            if c.qk_norm:
+                qknorm = (f"  for hh in 0..NH {{ rmsnorm_hd(q{i}, hh * HD, w, {li['QN']}) }}\n"
+                          f"  for hh in 0..NKV {{ rmsnorm_hd(k{i}, hh * HD, w, {li['KN']}) }}")
+            parts.append(ATTN_LAYER.format(i=i, bias=bias, qknorm=qknorm, **li))
+        else:
+            bin_ = f"  addb(bc{i}, w, {li['BIN']})" if c.conv_bias else ""
+            bcv = f"    acc += w[{li['BCV']} + d]" if c.conv_bias else ""
+            bout = f"  addb(o{i}, w, {li['BOUT']})" if c.conv_bias else ""
+            parts.append(CONV_LAYER.format(i=i, bin=bin_, bcv=bcv, bout=bout, **li))
+        parts.append(MLP_LAYER.format(i=i, **li))
     return TEMPLATE.format(
         name=c.name, D=c.D, NH=c.NH, NKV=c.NKV, HD=c.HD, KV=c.NKV * c.HD, FF=c.FF,
         V=c.V, NL=c.NL, SMAX=c.SMAX, theta=repr(float(c.theta)), scale=repr(float(off["SCALE"])),
-        G=off["G"], eps=repr(float(c.eps)), bias=BIAS_BLOCK if c.bias else "",
-        **{k: off[k] for k in ("EMB", "LAYER_W", "NORM", "LM", "WT", "R1", "WQ", "BQ", "WK",
-                              "BK", "WV", "BV", "WO", "R2", "GATE", "UP", "DOWN")})
+        G=off["G"], eps=repr(float(c.eps)), CK=off["CK"], body="\n".join(parts),
+        EMB=off["EMB"], NORM=off["NORM"], LM=off["LM"], WT=off["WT"])
 
 
 # --------------------------------------------------------------------------
@@ -267,6 +336,7 @@ class XLModel:
         assert self.weights.size == self.off["WT"]
         self.kc = np.zeros((c.NL, c.SMAX, c.NKV * c.HD), np.float32)
         self.vc = np.zeros_like(self.kc)
+        self.cc = np.zeros((c.NL, self.off["CK"], c.D), np.float32)
         self._tmp = tempfile.mkdtemp(prefix="models_xl_")
         code, _manifest = xlc.compile_source(xl_source(c))
         c_path = os.path.join(self._tmp, "model.c")
@@ -286,7 +356,7 @@ class XLModel:
         self.lib = ctypes.CDLL(lib_path)
         F = ctypes.POINTER(ctypes.c_float)
         U = ctypes.POINTER(ctypes.c_size_t)
-        self.lib.xl_forward.argtypes = [F, F, U, U, F, F, F]
+        self.lib.xl_forward.argtypes = [F, F, U, U, F, F, F, F]
         self.lib.xl_forward.restype = None
         self.logits = np.zeros(c.V, np.float32)
         self.hn = np.zeros(c.D, np.float32)
@@ -304,6 +374,7 @@ class XLModel:
             self.weights.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
             self.kc.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
             self.vc.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
+            self.cc.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
         )
         return self.logits.copy()
 
@@ -318,14 +389,14 @@ class XLModel:
 # numpy reference of the same math and layout
 # --------------------------------------------------------------------------
 
-def reference_step(c: Config, w: np.ndarray, kc: np.ndarray, vc: np.ndarray,
+def reference_step(c: Config, w: np.ndarray, kc: np.ndarray, vc: np.ndarray, cc: np.ndarray,
                    token: int, pos: int) -> np.ndarray:
     off = layout(c)
     D, KV, FF, V = c.D, c.NKV * c.HD, c.FF, c.V
     h = w[token * D:(token + 1) * D].astype(np.float64).copy()
     npos = pos + 1
-    for layer in range(c.NL):
-        b = off["EMB"] + layer * off["LAYER_W"]
+    for layer, t in enumerate(layer_types(c)):
+        li = off["L"][layer]
 
         def rmsnorm(x, o):
             rs = np.sqrt((x * x).mean() + c.eps)
@@ -334,45 +405,74 @@ def reference_step(c: Config, w: np.ndarray, kc: np.ndarray, vc: np.ndarray,
         def matvec(o, x, M, N):
             return w[o:o + M * N].reshape(M, N) @ x
 
-        n = rmsnorm(h, b + off["R1"])
-        q = matvec(b + off["WQ"], n, D, D)
-        k = matvec(b + off["WK"], n, KV, D)
-        v = matvec(b + off["WV"], n, KV, D)
-        if c.bias:
-            q += w[b + off["BQ"]:b + off["BQ"] + D]
-            k += w[b + off["BK"]:b + off["BK"] + KV]
-            v += w[b + off["BV"]:b + off["BV"] + KV]
+        n = rmsnorm(h, li["R1"])
+        if t == "attn":
+            q = matvec(li["WQ"], n, D, D)
+            k = matvec(li["WK"], n, KV, D)
+            v = matvec(li["WV"], n, KV, D)
+            if c.bias:
+                q += w[li["BQ"]:li["BQ"] + D]
+                k += w[li["BK"]:li["BK"] + KV]
+                v += w[li["BV"]:li["BV"] + KV]
+            if c.qk_norm:
+                for hh in range(c.NH):
+                    s = q[hh * c.HD:(hh + 1) * c.HD]
+                    q[hh * c.HD:(hh + 1) * c.HD] = (s / np.sqrt((s * s).mean() + c.eps)
+                                                  * w[li["QN"]:li["QN"] + c.HD])
+                for hh in range(c.NKV):
+                    s = k[hh * c.HD:(hh + 1) * c.HD]
+                    k[hh * c.HD:(hh + 1) * c.HD] = (s / np.sqrt((s * s).mean() + c.eps)
+                                                  * w[li["KN"]:li["KN"] + c.HD])
 
-        def rope(x, o):
-            for d in range(c.HD // 2):
-                inv = 1.0 / c.theta ** (2 * d / c.HD)
-                ang = pos * inv
-                a, bb = x[o + d], x[o + d + c.HD // 2]
-                x[o + d] = a * np.cos(ang) - bb * np.sin(ang)
-                x[o + d + c.HD // 2] = bb * np.cos(ang) + a * np.sin(ang)
+            def rope(x, o):
+                for d in range(c.HD // 2):
+                    inv = 1.0 / c.theta ** (2 * d / c.HD)
+                    ang = pos * inv
+                    a, bb = x[o + d], x[o + d + c.HD // 2]
+                    x[o + d] = a * np.cos(ang) - bb * np.sin(ang)
+                    x[o + d + c.HD // 2] = bb * np.cos(ang) + a * np.sin(ang)
 
-        for hh in range(c.NH):
-            rope(q, hh * c.HD)
-        for hh in range(c.NKV):
-            rope(k, hh * c.HD)
-        kc[layer, pos] = k
-        vc[layer, pos] = v
+            for hh in range(c.NH):
+                rope(q, hh * c.HD)
+            for hh in range(c.NKV):
+                rope(k, hh * c.HD)
+            kc[layer, pos] = k
+            vc[layer, pos] = v
 
-        att = np.zeros(D)
-        for hh in range(c.NH):
-            kvh = hh // off["G"]
-            ho, ko = hh * c.HD, kvh * c.HD
-            s = np.array([float(np.dot(q[ho:ho + c.HD], kc[layer, t, ko:ko + c.HD])) for t in range(npos)]) * off["SCALE"]
-            p = np.exp(s - s.max())
-            p /= p.sum()
-            att[ho:ho + c.HD] = sum(p[t] * vc[layer, t, ko:ko + c.HD] for t in range(npos))
-        h = h + matvec(b + off["WO"], att, D, D)
+            att = np.zeros(D)
+            for hh in range(c.NH):
+                kvh = hh // off["G"]
+                ho, ko = hh * c.HD, kvh * c.HD
+                s = np.array([float(np.dot(q[ho:ho + c.HD], kc[layer, tt, ko:ko + c.HD]))
+                              for tt in range(npos)]) * off["SCALE"]
+                p = np.exp(s - s.max())
+                p /= p.sum()
+                att[ho:ho + c.HD] = sum(p[tt] * vc[layer, tt, ko:ko + c.HD] for tt in range(npos))
+            h = h + matvec(li["WO"], att, D, D)
+        else:
+            bc = matvec(li["WIN"], n, 3 * D, D)
+            if c.conv_bias:
+                bc += w[li["BIN"]:li["BIN"] + 3 * D]
+            gx = bc[:D] * bc[2 * D:]
+            K = off["CK"]
+            for d in range(D):
+                cc[layer, :K - 1, d] = cc[layer, 1:K, d]
+                cc[layer, K - 1, d] = gx[d]
+            cw = w[li["WCV"]:li["WCV"] + D * K].reshape(D, K)
+            cv = (cw * cc[layer].T).sum(axis=1)
+            if c.conv_bias:
+                cv += w[li["BCV"]:li["BCV"] + D]
+            cv = cv * bc[D:2 * D]
+            o = matvec(li["WOUT"], cv, D, D)
+            if c.conv_bias:
+                o += w[li["BOUT"]:li["BOUT"] + D]
+            h = h + o
 
-        n2 = rmsnorm(h, b + off["R2"])
-        g = matvec(b + off["GATE"], n2, FF, D)
-        u = matvec(b + off["UP"], n2, FF, D)
+        n2 = rmsnorm(h, li["R2"])
+        g = matvec(li["GATE"], n2, FF, D)
+        u = matvec(li["UP"], n2, FF, D)
         g = g / (1 + np.exp(-g)) * u
-        h = h + matvec(b + off["DOWN"], g, D, FF)
+        h = h + matvec(li["DOWN"], g, D, FF)
 
     hn = rmsnorm(h, off["NORM"])
     return w[off["LM"]:off["LM"] + V * D].reshape(V, D) @ hn
@@ -393,11 +493,12 @@ def self_test(c: Config) -> int:
     xl = XLModel(c, w)
     kc = np.zeros_like(xl.kc, dtype=np.float64)
     vc = np.zeros_like(xl.vc, dtype=np.float64)
+    cc = np.zeros_like(xl.cc, dtype=np.float64)
     tokens = [3, 7, 0, 1, 5, 2, 6, 4][:c.SMAX]
     worst = 0.0
     for pos, t in enumerate(tokens):
         got = xl.step(t, pos)
-        ref = reference_step(c, w, kc, vc, t, pos)
+        ref = reference_step(c, w, kc, vc, cc, t, pos)
         d = np.abs(got - ref).max()
         worst = max(worst, float(d))
         print(f"  pos {pos} tok {t}: max |xl - ref| = {d:.3e}  argmax {int(got.argmax())} / {int(ref.argmax())}")
@@ -406,23 +507,12 @@ def self_test(c: Config) -> int:
     return 0 if ok else 1
 
 
-HF_NAMES = {
-    "embed": "model.embed_tokens.weight",
-    "rms1": "model.layers.{i}.input_layernorm.weight",
-    "wq": "model.layers.{i}.self_attn.q_proj.weight",
-    "bq": "model.layers.{i}.self_attn.q_proj.bias",
-    "wk": "model.layers.{i}.self_attn.k_proj.weight",
-    "bk": "model.layers.{i}.self_attn.k_proj.bias",
-    "wv": "model.layers.{i}.self_attn.v_proj.weight",
-    "bv": "model.layers.{i}.self_attn.v_proj.bias",
-    "wo": "model.layers.{i}.self_attn.o_proj.weight",
-    "rms2": "model.layers.{i}.post_attention_layernorm.weight",
-    "gate": "model.layers.{i}.mlp.gate_proj.weight",
-    "up": "model.layers.{i}.mlp.up_proj.weight",
-    "down": "model.layers.{i}.mlp.down_proj.weight",
-    "norm": "model.norm.weight",
-    "lm": "lm_head.weight",
-}
+def _first(sd, *names):
+    """The first key present in the state dict (model families name things differently)."""
+    for n in names:
+        if n in sd:
+            return n
+    raise KeyError(f"none of {names} in the state dict")
 
 
 def _find_key(d, key):
@@ -444,53 +534,89 @@ def _find_key(d, key):
 
 def config_from_hf(m) -> Config:
     h = m.config
-    SUPPORTED = {"qwen2", "llama"}
-    if getattr(h, "model_type", "?") not in SUPPORTED:
+    SUPPORTED = {"qwen2", "llama", "lfm2"}
+    mt = getattr(h, "model_type", "?")
+    if mt not in SUPPORTED:
         raise SystemExit(
-            f"architecture {h.model_type!r} is not supported by this decoder template "
-            f"(supported: {sorted(SUPPORTED)} - attention + RMSNorm + RoPE + SwiGLU). "
-            f"Hybrid architectures (conv/mamba/linear-attention blocks, e.g. LiquidAI LFM2) "
-            f"need their own block in notebooks/models_xl.py.")
+            f"architecture {mt!r} is not supported by this decoder template "
+            f"(supported: {sorted(SUPPORTED)} - attention + RMSNorm + RoPE + SwiGLU, "
+            f"with the LFM2 hybrid conv block).")
     raw = h.to_dict() if hasattr(h, "to_dict") else dict(h)
     # transformers moves these around between versions: read the raw dict
     theta = _find_key(raw, "rope_theta")
     D = h.hidden_size
     NH = h.num_attention_heads
-    NKV = getattr(h, "num_key_value_heads", NH)
-    return Config(
+    NKV = getattr(h, "num_key_value_heads", NH) or NH
+    c = Config(
         name=m.config.name_or_path if hasattr(m.config, "name_or_path") else "hf",
         D=D, NH=NH, NKV=NKV, HD=getattr(h, "head_dim", D // NH) or D // NH,
         FF=h.intermediate_size, V=h.vocab_size, NL=h.num_hidden_layers,
         SMAX=64, theta=float(theta) if theta else 10000.0,
         bias=False,  # corrected from the state dict in hf_run
         tied=bool(_find_key(raw, "tie_word_embeddings") or False),
-        eps=float(getattr(h, "rms_norm_eps", 1e-6)),
+        eps=float(getattr(h, "norm_eps", None) or getattr(h, "rms_norm_eps", 1e-6)),
     )
+    if mt == "lfm2":
+        lt = getattr(h, "layer_types", None) or ()
+        c.layer_types = tuple("attn" if t == "full_attention" else "conv" for t in lt)
+        c.conv_k = int(getattr(h, "conv_L_cache", 3) or 3)
+        c.conv_bias = bool(getattr(h, "conv_bias", False))  # corrected from the state dict
+        c.qk_norm = True
+    return c
+
+
+def config_from_state_dict(c: Config, sd: dict) -> Config:
+    """The state dict is the ground truth for what the config cannot be trusted on."""
+    c.bias = any(k.endswith("self_attn.q_proj.bias") for k in sd)
+    c.tied = "lm_head.weight" not in sd
+    if c.layer_types:
+        c.qk_norm = any(k.endswith("self_attn.q_layernorm.weight") for k in sd)
+        c.conv_bias = any(k.endswith("conv.conv.bias") for k in sd)
+    ff = [k for k in sd if k.endswith(("mlp.gate_proj.weight", "feed_forward.w1.weight", "mlp.w1.weight"))]
+    if ff:  # the MLP width is adjusted by the model, not by the raw config value
+        c.FF = int(sd[ff[0]].shape[0])
+    return c
 
 
 def hf_weights(c: Config, sd: dict) -> np.ndarray:
     off = layout(c)
     w = np.zeros(off["WT"], np.float32)
 
-    def put(name, arr, o):
-        a = np.asarray(arr.detach().cpu(), dtype=np.float32).ravel()
-        assert a.size == len(range(o, o + a.size)), f"{name}: size {a.size}"
+    def put(name, o):
+        a = np.asarray(sd[name].detach().cpu(), dtype=np.float32).ravel()
         w[o:o + a.size] = a
 
-    put("embed", sd[HF_NAMES["embed"]], off["EMB"])
+    put("model.embed_tokens.weight", off["EMB"])
     if not c.tied:
-        put("lm", sd.get(HF_NAMES["lm"], sd[HF_NAMES["embed"]]), off["LM"])
-    for i in range(c.NL):
-        b = off["EMB"] + i * off["LAYER_W"]
-        for key, field in (("rms1", "R1"), ("wq", "WQ"), ("bq", "BQ"), ("wk", "WK"), ("bk", "BK"),
-                           ("wv", "WV"), ("bv", "BV"), ("wo", "WO"), ("rms2", "R2"),
-                           ("gate", "GATE"), ("up", "UP"), ("down", "DOWN")):
-            if field[0] == "B" and not c.bias:
-                continue
-            name = HF_NAMES[key].format(i=i)
-            if name in sd:
-                put(name, sd[name], b + off[field])
-    put("norm", sd[HF_NAMES["norm"]], off["NORM"])
+        put("lm_head.weight" if "lm_head.weight" in sd else "model.embed_tokens.weight", off["LM"])
+    for i, t in enumerate(layer_types(c)):
+        li = off["L"][i]
+        p = f"model.layers.{i}"
+        put(_first(sd, f"{p}.input_layernorm.weight", f"{p}.operator_norm.weight"), li["R1"])
+        if t == "attn":
+            for field, pre in (("WQ", "q_proj"), ("WK", "k_proj"), ("WV", "v_proj"), ("WO", "o_proj")):
+                put(_first(sd, f"{p}.self_attn.{pre}.weight", f"{p}.self_attn.out_proj.weight"
+                          if pre == "o_proj" else f"{p}.self_attn.{pre}.weight"), li[field])
+                bname = f"{p}.self_attn.{'out_proj' if pre == 'o_proj' else pre}.bias"
+                if bname in sd and "B" + field[1] in li:
+                    put(bname, li["B" + field[1]])
+            if c.qk_norm:
+                put(f"{p}.self_attn.q_layernorm.weight", li["QN"])
+                put(f"{p}.self_attn.k_layernorm.weight", li["KN"])
+        else:
+            put(f"{p}.conv.in_proj.weight", li["WIN"])
+            put(f"{p}.conv.conv.weight", li["WCV"])
+            put(f"{p}.conv.out_proj.weight", li["WOUT"])
+            if c.conv_bias:
+                put(f"{p}.conv.in_proj.bias", li["BIN"])
+                put(f"{p}.conv.conv.bias", li["BCV"])
+                put(f"{p}.conv.out_proj.bias", li["BOUT"])
+        put(_first(sd, f"{p}.post_attention_layernorm.weight", f"{p}.ffn_norm.weight"), li["R2"])
+        # SwiGLU: gate/up/down (Qwen) or w1/w3/w2 (LFM2 feed_forward)
+        put(_first(sd, f"{p}.mlp.gate_proj.weight", f"{p}.feed_forward.w1.weight", f"{p}.mlp.w1.weight"), li["GATE"])
+        put(_first(sd, f"{p}.mlp.up_proj.weight", f"{p}.feed_forward.w3.weight", f"{p}.mlp.w3.weight"), li["UP"])
+        put(_first(sd, f"{p}.mlp.down_proj.weight", f"{p}.feed_forward.w2.weight", f"{p}.mlp.w2.weight"), li["DOWN"])
+    put(_first(sd, "model.norm.weight", "model.embedding_norm.weight"), off["NORM"])
     return w
 
 
@@ -504,9 +630,8 @@ def hf_run(model_id: str, n_gen: int = 5) -> int:
     c = config_from_hf(hf)
     c.SMAX = 128
     sd = hf.state_dict()
-    # the state dict is the ground truth for these two, whatever the config says
-    c.bias = any(k.endswith("self_attn.q_proj.bias") for k in sd)
-    c.tied = "lm_head.weight" not in sd
+    # the state dict is the ground truth for what the config cannot be trusted on
+    c = config_from_state_dict(c, sd)
     print(f"{model_id}: {c}")
     print(f"  theta={c.theta} (config), bias={c.bias} (q_proj.bias present), tied={c.tied} (lm_head absent)")
     w = hf_weights(c, sd)
@@ -537,18 +662,56 @@ def hf_run(model_id: str, n_gen: int = 5) -> int:
     return 0 if ok else 1
 
 
+def hf_tiny() -> int:
+    """Parity against a tiny randomly-initialized Lfm2 from transformers: no download."""
+    import torch
+    from transformers import Lfm2Config, Lfm2ForCausalLM
+
+    torch.manual_seed(0)
+    hc = Lfm2Config(
+        vocab_size=48, hidden_size=64, intermediate_size=96, num_hidden_layers=4,
+        num_attention_heads=4, num_key_value_heads=2,
+        layer_types=["conv", "full_attention", "conv", "full_attention"],
+        conv_L_cache=3, max_position_embeddings=64, tie_word_embeddings=False,
+    )
+    hf = Lfm2ForCausalLM(hc).eval()
+    c = config_from_hf(hf)
+    c.SMAX = 16
+    sd = hf.state_dict()
+    c = config_from_state_dict(c, sd)
+    print(f"tiny lfm2: {c}")
+    w = hf_weights(c, sd)
+    xl = XLModel(c, w)
+    ids = [5, 11, 0, 7, 2]
+    got = xl.prefill(ids)
+    with torch.no_grad():
+        ref = hf(torch.tensor([ids])).logits[0, -1].numpy()
+    d = float(np.abs(got - ref).max())
+    scale = float(np.abs(ref).max())
+    print(f"prefill logits: max |xl - hf| = {d:.3e} (scale {scale:.3f}), "
+          f"argmax {int(got.argmax())} / {int(ref.argmax())}")
+    ok = d < 2e-3 * max(scale, 1.0) and int(got.argmax()) == int(ref.argmax())
+    print("LFM2 TINY PARITY", "PASS" if ok else "FAIL")
+    return 0 if ok else 1
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--self-test", action="store_true")
     ap.add_argument("--hf", default=None, help="Hugging Face model id")
+    ap.add_argument("--hf-tiny", action="store_true", help="tiny random Lfm2 vs transformers, no download")
     ap.add_argument("--gen", type=int, default=5)
     args = ap.parse_args()
+    if args.hf_tiny:
+        return hf_tiny()
     if args.hf:
         return hf_run(args.hf, args.gen)
     rc = 0
     for c in (Config(),
               Config(name="tied-no-bias-mha", NH=4, NKV=4, HD=8, bias=False, tied=True, SMAX=16, theta=500000.0),
-              Config(name="wide-gqa", D=64, NH=8, NKV=2, HD=8, FF=128, V=64, NL=1, SMAX=32)):
+              Config(name="wide-gqa", D=64, NH=8, NKV=2, HD=8, FF=128, V=64, NL=1, SMAX=32),
+              Config(name="lfm2-mixed", NL=4, layer_types=("conv", "attn", "conv", "attn"),
+                     conv_k=3, qk_norm=True, SMAX=16)):
         rc |= self_test(c)
     return rc
 
