@@ -22,7 +22,7 @@ This is **v1.2.0**: a real compiler and runtime, a 73-kernel parity/benchmark su
 
 ```
 pip install xl-lang                     # or `pip install -e .` from a checkout
-xlc --version                           # xlc 1.2.0
+xlc --version                           # xlc 1.3.0
 xlc tests/smoke.xl -o smoke.c --manifest smoke.json
 gcc -O3 -mavx2 -mfma -std=c11 -I runtime smoke.c -lm -o smoke
 python examples/build.py hello          # compile, link and run examples/hello.xl

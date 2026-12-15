@@ -1,17 +1,19 @@
 # Changelog
 
-## Unreleased
+All notable changes to XL (Xeno-AI Language) are recorded here.
+Format: [Keep a Changelog](https://keepachangelog.com/), versions follow
+[Semantic Versioning](https://semver.org/).
+
+## [1.3.0] - 2026-12-15
 
 ### Added
 - Incremental tiny-GPT inference example with learned position embeddings and per-layer K/V cache (`examples/tiny_gpt.xl`, `examples/tiny_gpt_infer.py`). Full prefill and cached decode are compared against an independent NumPy reference at every prefix length.
 - Installable `xlc-gpu` and `xl-lsp` console commands, with CI coverage for the wheel contents and command startup.
+- `xlc_gpu --target cuda --host`: the emitted CUDA now includes an `xl_launch_<kernel>` host wrapper per kernel (allocate, copy in, launch, synchronize, copy back, free; returns 0 on success), with the grid planned from the kernel (one block for reductions). The GPU codegen workflow compiles the launcher with the real nvcc, and the T4 verifier checks the launcher against the CPU kernel.
 
 ### Fixed
+- `xlc_gpu.py`: `_fn_writes_params` crashed on `Block` loop bodies (`TypeError: 'Block' object is not iterable`) and the reduction counter was not reset between functions, which could force a later kernel to one block.
 - Removed stale Git conflict markers from the README and aligned the supported-version/security metadata with v1.2.x.
-
-All notable changes to XL (Xeno-AI Language) are recorded here.
-Format: [Keep a Changelog](https://keepachangelog.com/), versions follow
-[Semantic Versioning](https://semver.org/).
 
 ## [1.2.2] - 2026-12-15
 
