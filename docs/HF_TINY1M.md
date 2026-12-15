@@ -50,9 +50,23 @@ maximum absolute/relative error, cosine similarity and next-token argmax.
 
 This is deliberately a full-prefill reference path. Incremental KV-cache
 decode, quantized formats, grouped-query attention and GPU execution are not
-claimed by this integration. The parity command is the acceptance test: until
-it passes in CI on the pinned upstream revision, the model integration must
-be treated as experimental rather than verified.
+claimed by this integration.
+
+### Verified result
+
+The pinned checkpoint passed the GitHub Actions parity job on 2026-12-14
+(run [49421123055](https://github.com/bahira/xeno-lang/actions/runs/49421123055)).
+For the CI prompt `Tom and Jerry are `, XL and Transformers/PyTorch produced
+the same next-token argmax (337). Across all 512 logits:
+
+- Maximum absolute error: `6.91414e-06`.
+- Maximum relative error: `0.000446688`.
+- Cosine similarity: `0.999999940`.
+- Result: `PARITY PASS` at `atol=rtol=3e-3`.
+
+This verifies the pinned checkpoint, tokenizer path, XL C compilation and
+full-prefill logits for the tested prompt. It does not claim general model
+coverage, incremental KV-cache decoding or GPU execution.
 
 ## Tokenizer
 
