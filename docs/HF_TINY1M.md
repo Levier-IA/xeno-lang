@@ -48,9 +48,101 @@ token IDs in Transformers/PyTorch and compares the complete final-position
 512-logit vector. Default tolerance is `atol=rtol=3e-3`; the report includes
 maximum absolute/relative error, cosine similarity and next-token argmax.
 
-This is deliberately a full-prefill reference path. Incremental KV-cache
-decode, quantized formats, grouped-query attention and GPU execution are not
-claimed by this integration.
+The original `examples/hf_tiny1m.py` remains the full-prefill reference.
+The separate `examples/llama_tiny1m_kv.xl` kernel exports `decode`, which
+processes one token at an absolute position and updates caller-owned
+`[layers, context, width]` K/V buffers. Keys are RoPE-transformed before
+being cached; values are cached unchanged. Prompt prefill is currently
+performed by feeding prompt tokens sequentially through this same decode
+kernel. The caller must start at position zero, advance positions monotonically,
+and keep the total sequence within the 256-token context.
+
+Run incremental parity and the CPU benchmark with:
+
+```sh
+python examples/hf_tiny1m_kv.py --prompt "Tom and Jerry are " --new-tokens 16 --repeats 5
+```
+
+The runner compares XL logits against Transformers/PyTorch after the prompt
+and after every generated token, checks greedy token agreement, and reports
+separate prefill and per-token decode medians. XL prefill is sequential cache
+fill while PyTorch prefill is batched, so those prefill numbers are not an
+apples-to-apples throughput comparison. Per-token decode latency is the
+meaningful steady-state comparison. Timings are informational and hardware-
+dependent; CI gates numerical parity, not a speed claim.
+
+### Initial KV-cache result
+
+The first GitHub Actions run passed on 2026-12-15
+([run 49426090886](https://github.com/bahira/xeno-lang/actions/runs/49426090886)).
+With the pinned checkpoint, prompt `Tom and Jerry are ` (11 tokens), and
+8 generated tokens:
+
+- Maximum absolute logit error across the prompt and generated steps:
+  `1.001358e-05`.
+- Cosine similarity on the prompt's final-position logits: `0.999999940`.
+- Greedy sequence: `337, 299, 322, 265, 282, 295, 433, 426`; XL and PyTorch
+  agreed at every checked step.
+- XL sequential cache-fill prefill: `1.558 ms`; PyTorch batched prefill:
+  `1.667 ms`. These prefill paths are not equivalent.
+- Median steady-state decode: XL `0.147 ms/token`; PyTorch
+  `0.928 ms/token`; observed ratio `6.291x` on that CI runner.
+
+This is an initial measurement from one hosted CI environment, not a
+portable performance guarantee. Re-run the benchmark on target hardware
+before making deployment decisions.
+
+### Long-generation stress result
+
+The expanded 192-token test passed on 2026-12-15
+([run 49428279339](https://github.com/bahira/xeno-lang/actions/runs/49428279339)).
+It generated 192 consecutive tokens after the 11-token prompt, exercising
+203 positions of the 256-token context, and compared every next-token logit
+vector and greedy token against PyTorch.
+
+- Maximum absolute logit error over the full generation: `2.479553e-05`.
+- Cosine similarity on the prompt's final-position logits: `0.999999940`.
+- Greedy next-token agreement: all 192 generated tokens.
+- XL median decode: `0.128 ms/token` (P95 `0.172 ms`), or
+  `7,819.7 tokens/s`.
+- PyTorch median decode: `1.000 ms/token` (P95 `1.060 ms`), or
+  `999.6 tokens/s`.
+- Observed decode ratio: `7.823x` on this hosted runner.
+- Measured sample: 573 decode steps per implementation across 3 repeats.
+
+The result supports numerical stability over a much longer autoregressive
+run. It remains a single batch-size-1 CPU comparison against the default Transformers CPU attention backend; it is not a comparison against optimized PyTorch backends,
+quantized runtimes, or GPU inference.
+
+### Near-context-limit stress result
+
+The CI was then extended to 240 generated tokens, reaching 251 of the
+checkpoint's 256 context positions
+([run 49428574358](https://github.com/bahira/xeno-lang/actions/runs/49428574358)).
+All 240 generated tokens and their per-step logits matched PyTorch. The PyTorch baseline reported its `sdpa` attention implementation.
+
+- Maximum absolute logit error: `2.31266e-05`.
+- Cosine similarity on the prompt's final-position logits: `0.999999940`.
+- XL median decode: `0.220 ms/token`; P95 `0.295 ms`.
+- PyTorch median decode: `0.963 ms/token`; P95 `1.037 ms`.
+- XL throughput: `4,553.5 tokens/s`; PyTorch: `1,038.7 tokens/s`.
+- Observed ratio: `4.384x`, with 478 decode samples over 2 repeats.
+
+The context buckets expose the expected attention-length cost:
+
+| Cached context | XL median | PyTorch median |
+|---|---:|---:|
+| 0–63 | 0.161 ms | 0.915 ms |
+| 64–127 | 0.196 ms | 0.943 ms |
+| 128–191 | 0.240 ms | 0.974 ms |
+| 192–255 | 0.281 ms | 1.007 ms |
+
+This shows XL latency increasing as the cache grows, while remaining faster
+than this particular eager PyTorch baseline. These figures are specific to
+the hosted CI runner and should not be generalized to other CPUs or runtimes.
+
+Quantized formats, grouped-query attention and GPU execution remain out of
+scope.
 
 ### Verified result
 
