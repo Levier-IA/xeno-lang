@@ -434,6 +434,56 @@ void cref_int8_dequant_f32(float *x, int8_t *q, float *scale) {
     for (int i = 0; i < 32768; i++) x[i] = (float)q[i] * scale[i >> 7];
 }
 
+/* FP8 E4M3: sign, 4 exponent (bias 7), 3 mantissa; max 448, 0x7F/0xFF are NaN. */
+static float cref_e4m3_value(uint8_t c) {
+    int s = c >> 7, e = (c >> 3) & 15, m = c & 7;
+    if (e == 15 && m == 7) return NAN;
+    float v = e == 0 ? (float)m * (1.0f / 512.0f)
+                    : exp2f((float)e - 7.0f) * (1.0f + (float)m * 0.125f);
+    return s ? -v : v;
+}
+
+/* Nearest E4M3 code (ties to the even mantissa) by exhaustive search over the
+ * 127 finite codes in double distance: exact, and it shares no bit trick with
+ * the XL kernel. The decoded codes are cached so the search is 127 compares,
+ * not 127 exp2f calls, per element. */
+static uint8_t cref_e4m3_rne(float v) {
+    static float vals[127];
+    static int ready = 0;
+    uint32_t u = f32_bits(v);
+    int s = (int)(u >> 31);
+    float a = fabsf(v);
+    if (isnan(v)) return (uint8_t)((s << 7) | 0x7F);
+    if (a > 448.0f) a = 448.0f;
+    if (!ready) {
+        for (int c = 0; c < 127; c++) vals[c] = cref_e4m3_value((uint8_t)c);
+        ready = 1;
+    }
+    int best = 0;
+    double bd = 1e300;
+    for (int c = 0; c < 127; c++) {
+        double d = fabs((double)a - (double)vals[c]);
+        if (d < bd || (d == bd && (c & 1) == 0)) { bd = d; best = c; }
+    }
+    return (uint8_t)((s << 7) | best);
+}
+
+void cref_fp8_quant_f32(uint8_t *q, float *scale, float *x) {
+    float amax = 0.0f;
+    for (int i = 0; i < 32768; i++) {
+        float a = fabsf(x[i]);
+        if (a > amax) amax = a;
+    }
+    uint32_t e8 = (f32_bits(amax) >> 23) & 0xFF;
+    float s = e8 > 8 ? bits_f32((e8 - 8) << 23) : 1.0f;
+    scale[0] = s;
+    for (int i = 0; i < 32768; i++) q[i] = cref_e4m3_rne(x[i] / s);
+}
+
+void cref_fp8_dequant_f32(float *x, uint8_t *q, float *scale) {
+    for (int i = 0; i < 32768; i++) x[i] = cref_e4m3_value(q[i]) * scale[0];
+}
+
 void cref_bf16_pack_f32(uint16_t *out, float *in) {
     for (int i = 0; i < 32768; i++) out[i] = f32_to_bf16(in[i]);
 }
@@ -883,6 +933,27 @@ void cref_top_k16_f32(int *idx, float *val, float *in) {
     for (int i = 0; i < 32768; i++) top16_insert(idx, val, in[i], i);
 }
 
+/* SparseLoCo with error feedback: send the k largest of grad + residual, keep
+ * the rest in the residual. Ties keep the lower index (strict >). */
+void cref_sparse_loco_f32(float *out, float *resid, float *grad, size_t k) {
+    enum { NN = 32768 };
+    static float buf[NN];
+    for (int i = 0; i < NN; i++) buf[i] = grad[i] + resid[i];
+    for (int i = 0; i < NN; i++) out[i] = 0.0f;
+    size_t kk = k > (size_t)NN ? (size_t)NN : k;
+    for (size_t j = 0; j < kk; j++) {
+        size_t bi = 0;
+        float bv = 0.0f;
+        for (int i = 0; i < NN; i++) {
+            float a = fabsf(buf[i]);
+            if (a > bv) { bv = a; bi = (size_t)i; }
+        }
+        out[bi] = buf[bi];
+        buf[bi] = 0.0f;
+    }
+    for (int i = 0; i < NN; i++) resid[i] = buf[i];
+}
+
 void cref_histogram_softmax_f32(float *out, float *in) {
     float lo = in[0];
     float hi = in[0];
@@ -1163,6 +1234,41 @@ static void d8_round(const float *x, int *u) {
         float down = fabsf(x[best] - (float)(u[best] - 1));
         float up = fabsf(x[best] - (float)(u[best] + 1));
         u[best] = down < up ? u[best] - 1 : u[best] + 1;
+    }
+}
+
+/* Packed 3D MoE (Why? slots.py): every token picks K experts, SwiGLU per expert,
+ * weighted sum back. This reference runs the assignments directly (no packing
+ * buffer), so it shares only the math with the XL kernel, not its layout. */
+void cref_moe_packed_f32(float *out, float *x, int32_t *idx, float *gate,
+                        float *w1, float *w2, float *w3) {
+    enum { N = 64, D = 64, F = 128, E = 4, K = 2 };
+    for (int i = 0; i < N * D; i++) out[i] = 0.0f;
+    for (int n = 0; n < N; n++) {
+        for (int k = 0; k < K; k++) {
+            int e = idx[n * K + k];
+            float g = gate[n * K + k];
+            float h1[F], h3[F];
+            for (int f = 0; f < F; f++) {
+                double a1 = 0.0, a3 = 0.0;
+                for (int d = 0; d < D; d++) {
+                    double xv = (double)x[n * D + d];
+                    a1 += (double)w1[(e * F + f) * D + d] * xv;
+                    a3 += (double)w3[(e * F + f) * D + d] * xv;
+                }
+                h1[f] = (float)a1;
+                h3[f] = (float)a3;
+            }
+            for (int d = 0; d < D; d++) {
+                double acc = 0.0;
+                for (int f = 0; f < F; f++) {
+                    float a = h1[f];
+                    float act = a / (1.0f + expf(-a)) * h3[f];
+                    acc += (double)w2[(e * D + d) * F + f] * (double)act;
+                }
+                out[n * D + d] += g * (float)acc;
+            }
+        }
     }
 }
 

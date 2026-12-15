@@ -8,6 +8,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versions follow
 
 ### Added
 - `x[a..b]`: a contiguous, zero-copy view with a static length (`&T[b-a]`, the remaining dims kept), the first slice of the view/slice work (#43). Bounds are compile-time constants and checked; a view can be an argument, indexed, sliced again and stored in a `let`. Parameters may declare `&T[N]`, and the `restrict` check now compares ranges: `f(x[0..64], x[64..128])` is accepted, `f(x, x[0..64])` and `f(x[0..4], x[2..6])` are rejected.
+- `moe_packed_f32` benchmark kernel: packed 3D expert MoE (SwiGLU per expert over `[E][F][D]` weights, weighted scatter back), ported from the routed-MoE kernel of Miyamoto-Renya/Why with an independent direct C reference.
+- `fp8_quant_f32` / `fp8_dequant_f32` benchmark kernels: FP8 E4M3 activation compression with one exact power-of-two scale per buffer, plus exhaustive nearest-code C references.
+- `sparse_loco_f32` benchmark kernel: top-k gradient compression with error feedback (residual carries the dropped mass to the next step).
+- `examples/llama_tiny1m_kv.xl`: `forward` now also fills the K/V cache, so one batched prefill pass can be followed by `decode`. `examples/hf_tiny1m_kv.py` uses it for prefill, and `tests/test_llama_tiny1m_prefill.py` checks the prefill logits and cache against sequential decode.
+
+### Fixed
+- README still announced v1.2.0 while the CLI, the changelog and the release commit are v1.3.0; its dashboard, showcase table and charts now come from the 77-kernel run (`docs/RESULTS_50.md`).
+- `examples/hf_tiny1m_kv.py` crashed on Windows when the temporary directory tried to delete the loaded shared library; cleanup errors are now ignored (the library is reloaded from a fresh directory on every run).
 
 ## [1.3.0] - 2026-12-15
 

@@ -68,7 +68,7 @@ def chart(name, tagline, row):
         f'<rect x="1" y="1" width="{W - 2}" height="{H - 2}" rx="14" fill="{BG}" stroke="#30363d"/>',
         f'<text x="40" y="52" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="{FG}">{name} - XL vs the C baselines</text>',
         f'<text x="40" y="78" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="{DIM}">{tagline}</text>',
-        f'<text x="40" y="100" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="{DIM}">lower is better - log scale - median of 5 trials, min across 3 rounds - i7-7660U, gcc 15.2</text>',
+        f'<text x="40" y="100" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="{DIM}">lower is better - log scale - median of 15 trials, min across 3 rounds - i7-7660U, gcc 15.2</text>',
     ]
     y = 136
     for k, v in vals:

@@ -6,8 +6,8 @@
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 [![PyPI](https://img.shields.io/pypi/v/xl-lang.svg)](https://pypi.org/project/xl-lang/)
 [![C99](https://img.shields.io/badge/output-C99-lightgrey.svg)](#)
-[![kernels](https://img.shields.io/badge/benchmark-73%20kernels-brightgreen.svg)](bench/kernels.xl)
-[![parity](https://img.shields.io/badge/parity-73%2F73-brightgreen.svg)](docs/RESULTS_50.md)
+[![kernels](https://img.shields.io/badge/benchmark-77%20kernels-brightgreen.svg)](bench/kernels.xl)
+[![parity](https://img.shields.io/badge/parity-77%2F77-brightgreen.svg)](docs/RESULTS_50.md)
 [![GPU](https://img.shields.io/badge/GPU-CUDA%20%2B%20WGSL-76b900.svg)](docs/v1.0/T4_GPU_RUN.md)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-Sponsor-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/bahira)
 
@@ -16,7 +16,7 @@
 </p>
 
 A small, statically shaped, AI-native language that compiles to C99.
-This is **v1.3.0**: a real compiler and runtime, a 73-kernel parity/benchmark suite, CUDA / WGSL code generation, and a tiny decoder-only Transformer with incremental K/V-cache inference. GPU execution measurements are documented separately with their hardware and verification limits.
+This is **v1.3.0**: a real compiler and runtime, a 77-kernel parity/benchmark suite, CUDA / WGSL code generation, and a tiny decoder-only Transformer with incremental K/V-cache inference. GPU execution measurements are documented separately with their hardware and verification limits.
 
 ## Quick start
 
@@ -51,18 +51,18 @@ Every number below comes from the latest full run (`docs/RESULTS_50.md`, regener
 
 | Metric | Value |
 |---|---|
-| Benchmark kernels | **73** |
+| Benchmark kernels | **77** |
 | Parity failures (XL vs the C reference) | **0** |
 | Special-value parity failures | **0** (over 49 float kernels) |
-| Compiler tests | **59**, all green |
-| Speedup vs C `-O2` (geomean) | **6.29x** (73/73 win) |
-| Speedup vs C at the *same* flags (geomean) | **2.37x** (60/73 win) |
-| Speedup vs C++ (same source, g++) (geomean) | **2.33x** (60/73 win) |
-| Speedup vs hand-written AVX2 asm (3-kernel subset) | **0.93x** (1/3) |
-| Speedup vs C native control (geomean) | **5.65x** (71/73 win) |
-| Median run-to-run spread | **37%** on this 2-core laptop (loaded) |
+| Compiler tests | **61**, all green |
+| Speedup vs C `-O2` (geomean) | **5.81x** (75/77 win) |
+| Speedup vs C at the *same* flags (geomean) | **2.14x** (55/77 win) |
+| Speedup vs C++ (same source, g++) (geomean) | **2.20x** (56/77 win) |
+| Speedup vs hand-written AVX2 asm (3-kernel subset) | **1.24x** (3/3) |
+| Speedup vs C native control (geomean) | **5.15x** (73/77 win) |
+| Median run-to-run spread | **17%** on this 2-core laptop (loaded) |
 
-The asm subset is 3 kernels on a machine with 37% median spread: its ratio moves by more than its value between runs, so read it as a tie, not a claim.
+The asm subset is 3 kernels on a machine with 17% median spread: its ratio still moves between runs, so treat it as indicative, not a claim.
 
 See [`docs/RESULTS_50.md`](docs/RESULTS_50.md), [`docs/XPv4_CONTEXT.md`](docs/XPv4_CONTEXT.md), and the [Interactive Showcase](https://bahira.github.io/xeno-lang/) for full leaderboards, XPv4 retrieval benchmarks, and reproducibility instructions.
 
@@ -86,9 +86,9 @@ Three kernels every AI stack runs, with charts generated from the measured table
 
 | Kernel | XL | C `-O2` | XL vs `-O2` | XL vs C at the same flags |
 |---|---:|---:|---:|---:|
-| `attention_f32` (4 heads x 128 keys x 64 dims) | **777 us** | 22.89 ms | **29.45x** | **20.64x** |
-| `gemm_f32` (128x128 x 128x128) | **204 us** | 5.53 ms | **27.09x** | **22.93x** |
-| `softmax_f32` (256 rows x 128) | **56.7 us** | 450 us | **7.94x** | **6.45x** |
+| `attention_f32` (4 heads x 128 keys x 64 dims) | **1.27 ms** | 33.80 ms | **26.52x** | **21.58x** |
+| `gemm_f32` (128x128 x 128x128) | **260.2 us** | 6.76 ms | **26.00x** | **25.67x** |
+| `softmax_f32` (256 rows x 128) | **91.5 us** | 903.2 us | **9.87x** | **4.74x** |
 
 ![attention_f32: XL vs the C baselines](https://raw.githubusercontent.com/bahira/xeno-lang/main/docs/showcase/attention_f32.png)
 

@@ -105,6 +105,10 @@ POLICY: dict[str, dict[str, object]] = {
     "layernorm_backward_f32": {"gamma": "gamma", "dy": "small"},
     "sinkhorn_4x4_f32": {"in": "positive"},
     "xpv4_topk_f32": {"db": "uniform", "query": "small"},
+    # MoE: routing indices must stay inside the expert count, gate weights are
+    # a softmax output (the reference indexes w1/w2/w3 by idx, so out-of-range
+    # would be UB in both implementations and would not test anything)
+    "moe_packed_f32": {"idx": "index:4", "gate": "prob"},
 }
 # Kernels that get the special-value verify pass (0, -0, inf, -inf, nan,
 # denormal). The set is narrowed per kernel when a value is undefined behaviour

@@ -49,13 +49,16 @@ token IDs in Transformers/PyTorch and compares the complete final-position
 maximum absolute/relative error, cosine similarity and next-token argmax.
 
 The original `examples/hf_tiny1m.py` remains the full-prefill reference.
-The separate `examples/llama_tiny1m_kv.xl` kernel exports `decode`, which
-processes one token at an absolute position and updates caller-owned
-`[layers, context, width]` K/V buffers. Keys are RoPE-transformed before
-being cached; values are cached unchanged. Prompt prefill is currently
-performed by feeding prompt tokens sequentially through this same decode
-kernel. The caller must start at position zero, advance positions monotonically,
-and keep the total sequence within the 256-token context.
+The separate `examples/llama_tiny1m_kv.xl` kernel exports `forward` and
+`decode`. `forward` is the batched prefill: every prompt token goes through
+the layers in one causal pass and each layer writes its K/V rows into the
+caller-owned `[layers, context, width]` buffers. `decode` then processes one
+token at an absolute position and updates the same buffers. Keys are
+RoPE-transformed before being cached; values are cached unchanged. The caller
+must start at position zero, advance positions monotonically, and keep the
+total sequence within the 256-token context. `tests/test_llama_tiny1m_prefill.py`
+checks that prefill leaves the same logits and cache entries as sequential
+decode, so decode can continue from a prefilled cache.
 
 Run incremental parity and the CPU benchmark with:
 
@@ -65,10 +68,11 @@ python examples/hf_tiny1m_kv.py --prompt "Tom and Jerry are " --new-tokens 16 --
 
 The runner compares XL logits against Transformers/PyTorch after the prompt
 and after every generated token, checks greedy token agreement, and reports
-separate prefill and per-token decode medians. XL prefill is sequential cache
-fill while PyTorch prefill is batched, so those prefill numbers are not an
-apples-to-apples throughput comparison. Per-token decode latency is the
-meaningful steady-state comparison. Timings are informational and hardware-
+separate prefill and per-token decode medians. Both prefill numbers are now
+batched (XL `forward` vs PyTorch), but the two implementations differ enough
+in kernel quality that the prefill number is still informational rather than a
+throughput claim; per-token decode latency is the meaningful steady-state
+comparison. Timings are informational and hardware-
 dependent; CI gates numerical parity, not a speed claim.
 
 ### Initial KV-cache result

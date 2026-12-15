@@ -101,10 +101,13 @@ def build_decoder(tmp: str):
     if built.returncode:
         raise RuntimeError(built.stderr)
     lib = ctypes.CDLL(lib_path)
+    forward = lib.xl_forward
+    forward.argtypes = [FLOAT_P, ctypes.POINTER(SIZE_T), SIZE_T, FLOAT_P, FLOAT_P, FLOAT_P]
+    forward.restype = None
     decode = lib.xl_decode
     decode.argtypes = [FLOAT_P, SIZE_T, SIZE_T, FLOAT_P, FLOAT_P, FLOAT_P]
     decode.restype = None
-    return lib, decode
+    return lib, forward, decode
 
 
 def new_cache():
@@ -116,6 +119,14 @@ def xl_step(decode, token, pos, weights, kc, vc, logits):
     decode(logits.ctypes.data_as(FLOAT_P), int(token), int(pos),
            weights.ctypes.data_as(FLOAT_P),
            kc.ctypes.data_as(FLOAT_P), vc.ctypes.data_as(FLOAT_P))
+
+
+def xl_prefill(forward, tokens, weights, kc, vc, logits):
+    ids = np.asarray(tokens, dtype=np.uintp)
+    forward(logits.ctypes.data_as(FLOAT_P),
+            ids.ctypes.data_as(ctypes.POINTER(SIZE_T)), len(tokens),
+            weights.ctypes.data_as(FLOAT_P),
+            kc.ctypes.data_as(FLOAT_P), vc.ctypes.data_as(FLOAT_P))
 
 
 def torch_model():
@@ -163,15 +174,16 @@ def main():
     torch, model, cache_arg = torch_model()
     ids = torch.tensor([token_ids], dtype=torch.long)
 
-    with tempfile.TemporaryDirectory(prefix="xl-tiny1m-kv-") as tmp:
-        _lib, decode = build_decoder(tmp)
+    # the loaded shared library cannot be deleted on Windows; the .so is reloaded
+    # from a fresh directory on every run, so leaving it in temp is harmless
+    with tempfile.TemporaryDirectory(prefix="xl-tiny1m-kv-", ignore_cleanup_errors=True) as tmp:
+        _lib, forward, decode = build_decoder(tmp)
 
-        # Correctness: XL prefill is a sequence of one-token cache updates.
+        # Correctness: one batched pass prefills logits and the K/V cache.
         kc, vc = new_cache()
         xl_logits = np.zeros(VOCAB, dtype=np.float32)
         t0 = time.perf_counter()
-        for pos, token in enumerate(token_ids):
-            xl_step(decode, token, pos, weights, kc, vc, xl_logits)
+        xl_prefill(forward, token_ids, weights, kc, vc, xl_logits)
         xl_prefill_s = time.perf_counter() - t0
 
         with torch.inference_mode():
@@ -223,8 +235,7 @@ def main():
         kc, vc = new_cache()
         logits = np.zeros(VOCAB, dtype=np.float32)
         t0 = time.perf_counter()
-        for pos, token in enumerate(token_ids):
-            xl_step(decode, token, pos, weights, kc, vc, logits)
+        xl_prefill(forward, token_ids, weights, kc, vc, logits)
         xl_pre.append(time.perf_counter() - t0)
 
         with torch.inference_mode():
@@ -259,7 +270,7 @@ def main():
     print(f"context_tokens={len(token_ids) + len(generated)}")
     print(f"greedy_tokens={generated}")
     print(f"parity=max_abs:{max_abs:.7g} cosine:{cosine:.9f} argmax:PASS")
-    print(f"XL prefill (sequential cache fill): {median_ms(xl_pre):.3f} ms")
+    print(f"XL prefill (batched forward):       {median_ms(xl_pre):.3f} ms")
     print(f"PyTorch prefill (batched prompt):    {median_ms(torch_pre):.3f} ms")
     if xl_dec and torch_dec:
         xl_ms, torch_ms = median_ms(xl_dec), median_ms(torch_dec)

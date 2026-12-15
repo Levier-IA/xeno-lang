@@ -208,6 +208,61 @@ was executed by the repo owner on a Tesla T4 (sm_75, 40 SMs, 14.6 GB, driver
 
 This output was pasted by the user; the assistant did not re-execute it.
 
+## 7. MoE / FP8 / SparseLoCo kernels and batched prefill (2026-12-15)
+
+Four new bench kernels (`moe_packed_f32`, `fp8_quant_f32`, `fp8_dequant_f32`,
+`sparse_loco_f32`), each with an independent C reference in `bench/cref.c`,
+plus a batched KV-cache prefill in `examples/llama_tiny1m_kv.xl`.
+
+Command (full settings; the report went to `bench/build/final_results.md` and
+was copied to `docs/RESULTS_50.md`):
+
+```
+python bench/run_bench.py --report bench/build/final_results.md
+```
+
+Output (exit code 0):
+
+```
+      77 exported kernels
+      parity failures: 0
+      wins vs C -O2: 75/77  geomean 5.81x
+      wins vs C equal flags: 55/77  geomean 2.14x
+      wins vs C++: 56/77  geomean 2.20x
+      wins vs asm subset: 3/3  geomean 1.24x
+      wins vs native: 73/77  geomean 5.15x
+      parity failures: 0
+      special-value parity failures: 0 (over 49 kernels)
+      median run-to-run spread: 17%
+```
+
+The four new kernels, from the report table (XL ns | C -O2 ns | x vs -O2 |
+max abs | max rel | parity):
+
+| Kernel | XL ns | C -O2 | x | max abs | max rel | parity |
+|---|---:|---:|---:|---:|---:|---|
+| `fp8_quant_f32` | 996300 | 22014600 | 22.10 | 0 | 0 | PASS |
+| `fp8_dequant_f32` | 3477300 | 3481300 | 1.00 | 0 | 0 | PASS |
+| `sparse_loco_f32` | 580500 | 562800 | 0.97 | 0 | 0 | PASS |
+| `moe_packed_f32` | 42239700 | 49989900 | 1.18 | 9.54e-07 | 3.27e-05 | PASS |
+
+- Limits: the `fp8_quant_f32` ratio compares against the exhaustive 127-code
+  nearest-value search of the reference (deliberately simple, not a production
+  quantizer); ratios are machine-dependent (17% median spread here).
+- `moe_packed_f32` ports `_routed_forward_batched_bmm` from
+  Miyamoto-Renya/Why `src/why/model/slots.py` without the routing step; the
+  reference runs each (token, k) assignment directly instead of packing, so
+  parity checks the math, not the packing layout.
+
+`python tests/test_llama_tiny1m_prefill.py` -> `Ran 1 test in 11.629s OK`:
+batched `forward` and sequential `decode` agree on the logits and on the K/V
+cache for prefix lengths 1, 2, 3, 5, 17, 64, 128 and 255.
+
+`python examples/hf_tiny1m_kv.py --new-tokens 8 --repeats 2` (real checkpoint,
+this machine): `parity=max_abs:1.239777e-05 cosine:1.000000000 argmax:PASS`,
+`KV CACHE PARITY PASS`; XL batched prefill 6.999 ms vs PyTorch 27.615 ms.
+Prefill/decode timings are load-dependent and are not a speed claim.
+
 ## Verdicts
 
 | Element | Verdict |
@@ -215,6 +270,7 @@ This output was pasted by the user; the assistant did not re-execute it.
 | `tests/test_xlc.py` (59 tests) | TRUE locally (MinGW gcc, Windows) |
 | All 10 other `tests/*.py` suites | TRUE locally (numpy present) |
 | 73-kernel benchmark parity, smoke settings | TRUE locally (0 failures, 49 special-value kernels) |
+| 77-kernel benchmark parity, full settings (2026-12-15) | TRUE locally (0 failures, 49 special-value kernels) |
 | Standalone C tests (runtime, asm, v04, synthetic, plato) | TRUE locally (rc 0) |
 | ASan/UBSan on this machine | UNVERIFIABLE locally (CI) |
 | clang builds | UNVERIFIABLE (not installed) |

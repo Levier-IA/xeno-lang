@@ -2,22 +2,22 @@
 <rect x="1" y="1" width="958" height="508" rx="14" fill="#0d1117" stroke="#30363d"/>
 <text x="40" y="52" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#e6edf3">softmax_f32 - XL vs the C baselines</text>
 <text x="40" y="78" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#8b949e">Numerically stable softmax - the core of every sampler and attention</text>
-<text x="40" y="100" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#8b949e">lower is better - log scale - median of 5 trials, min across 3 rounds - i7-7660U, gcc 15.2</text>
+<text x="40" y="100" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#8b949e">lower is better - log scale - median of 15 trials, min across 3 rounds - i7-7660U, gcc 15.2</text>
 <text x="290" y="152" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#e6edf3">XL (this language)</text>
 <rect x="300" y="140" width="6" height="18" rx="4" fill="#58a6ff"/>
-<text x="316" y="154" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">56.7 us</text>
+<text x="316" y="154" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">91.5 us</text>
 <text x="290" y="216" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#8b949e">C -O2</text>
-<rect x="300" y="204" width="441" height="18" rx="4" fill="#8b949e"/>
-<text x="751" y="218" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">450.3 us</text>
+<rect x="300" y="204" width="492" height="18" rx="4" fill="#8b949e"/>
+<text x="802" y="218" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">903.2 us</text>
 <text x="290" y="280" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#8b949e">C equal flags</text>
-<rect x="300" y="268" width="397" height="18" rx="4" fill="#8b949e"/>
-<text x="707" y="282" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">365.9 us</text>
+<rect x="300" y="268" width="334" height="18" rx="4" fill="#8b949e"/>
+<text x="644" y="282" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">433.7 us</text>
 <text x="290" y="344" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#8b949e">C++</text>
-<rect x="300" y="332" width="404" height="18" rx="4" fill="#8b949e"/>
-<text x="714" y="346" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">377.4 us</text>
+<rect x="300" y="332" width="459" height="18" rx="4" fill="#8b949e"/>
+<text x="769" y="346" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">772.7 us</text>
 <text x="290" y="408" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#8b949e">C native</text>
 <rect x="300" y="396" width="520" height="18" rx="4" fill="#8b949e"/>
-<text x="830" y="410" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">650.2 us</text>
-<text x="40" y="478" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#3fb950">XL is 7.94x faster than C -O2 and 6.45x faster than C at the same flags</text>
-<text x="40" y="502" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#8b949e">parity PASS - special values PASS - median run-to-run spread 40% - every number from docs/RESULTS_50.md</text>
+<text x="830" y="410" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">1.02 ms</text>
+<text x="40" y="478" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#3fb950">XL is 9.87x faster than C -O2 and 4.74x faster than C at the same flags</text>
+<text x="40" y="502" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#8b949e">parity PASS - special values PASS - median run-to-run spread 16% - every number from docs/RESULTS_50.md</text>
 </svg>

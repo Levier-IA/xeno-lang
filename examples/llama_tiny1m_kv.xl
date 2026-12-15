@@ -48,8 +48,15 @@ fn apply_rope(x: f32[D], pos: usize) -> void {
   }
 }
 
+// Batched prefill: every prompt token goes through the layers in one pass with
+// causal attention, and each layer writes its RoPE-transformed K and its V into
+// the caller-owned cache, so decode can continue right after it. The per-token
+// arithmetic is the same as decode() (same order), so both produce the same
+// logits and the same cache entries.
 @export
-fn forward(logits: f32[VOCAB], tokens: usize[SEQ], length: usize, w: f32[WT]) -> void {
+fn forward(logits: f32[VOCAB], tokens: usize[SEQ], length: usize, w: f32[WT],
+            k_cache: f32[LAYERS][SEQ][D],
+            v_cache: f32[LAYERS][SEQ][D]) -> void {
   let h: f32[SEQ][D]
   for s in 0..length {
     for d in 0..D { h[s, d] = w[tokens[s] * D + d] }
@@ -77,6 +84,10 @@ fn forward(logits: f32[VOCAB], tokens: usize[SEQ], length: usize, w: f32[WT]) ->
       matvec(v[s], w, voff, n)
       apply_rope(q[s], s)
       apply_rope(k[s], s)
+      for d in 0..D {
+        k_cache[layer, s, d] = k[s, d]
+        v_cache[layer, s, d] = v[s, d]
+      }
     }
 
     let a: f32[SEQ][D]
