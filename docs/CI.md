@@ -1,20 +1,20 @@
 # CI proof - latest run of every workflow
 
-Snapshot 2026-12-15 23:11 (local time), HEAD `18fc6c9` on `main`.
+Snapshot 2026-12-16 00:17 (local time), HEAD `c9dc85f` on `main`.
 Every row is a real GitHub Actions run of this repository, read from the API when this page was generated; nothing is typed by hand.
 Regenerate with `python docs/ci_runs.py` (needs `gh`).
 
 | Workflow | Result | Trigger | Commit | Elapsed | Run |
 |---|---|---|---|---|---|
-| Full Kernel Benchmark | [PASS] | workflow_dispatch | `18fc6c9` | 1m34s | [49659501770](https://github.com/bahira/xeno-lang/actions/runs/49659501770) |
-| CI | [PASS] | push | `18fc6c9` | 1m42s | [49659500441](https://github.com/bahira/xeno-lang/actions/runs/49659500441) |
-| sanitizers | [PASS] | push | `18fc6c9` | 29s | [49659500400](https://github.com/bahira/xeno-lang/actions/runs/49659500400) |
-| XL Auto-Improve & Parity Loop | [PASS] | push | `18fc6c9` | 49s | [49659500363](https://github.com/bahira/xeno-lang/actions/runs/49659500363) |
-| Deploy GitHub Pages | [PASS] | push | `233f117` | 18s | [49654422747](https://github.com/bahira/xeno-lang/actions/runs/49654422747) |
+| Full Kernel Benchmark | [PASS] | workflow_dispatch | `c9dc85f` | 1m16s | [49662063428](https://github.com/bahira/xeno-lang/actions/runs/49662063428) |
+| CI | [PASS] | push | `c9dc85f` | 1m19s | [49662061914](https://github.com/bahira/xeno-lang/actions/runs/49662061914) |
+| sanitizers | [PASS] | push | `c9dc85f` | 31s | [49662061801](https://github.com/bahira/xeno-lang/actions/runs/49662061801) |
+| XL Auto-Improve & Parity Loop | [PASS] | push | `c9dc85f` | 1m03s | [49662061726](https://github.com/bahira/xeno-lang/actions/runs/49662061726) |
+| Deploy GitHub Pages | [PASS] | push | `8161707` | 18s | [49660239950](https://github.com/bahira/xeno-lang/actions/runs/49660239950) |
 | XENO Synthetic Parity CI | [PASS] | push | `b16c7a0` | 12s | [49650085082](https://github.com/bahira/xeno-lang/actions/runs/49650085082) |
 | GPU codegen | [PASS] | push | `b16c7a0` | 1m25s | [49650084871](https://github.com/bahira/xeno-lang/actions/runs/49650084871) |
 
-## Steps of the latest CI run (49659500441)
+## Steps of the latest CI run (49662061914)
 
 The same checkout the table above points at: every step below ran.
 

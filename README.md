@@ -55,14 +55,14 @@ Every number below comes from the latest full run (`docs/RESULTS_50.md`, regener
 | Parity failures (XL vs the C reference) | **0** |
 | Special-value parity failures | **0** (over 49 float kernels) |
 | Compiler tests | **65**, all green |
-| Speedup vs C `-O2` (geomean) | **5.62x** (75/77 win) |
-| Speedup vs C at the *same* flags (geomean) | **1.64x** (49/77 win) |
-| Speedup vs C++ (same source, g++) (geomean) | **1.64x** (51/77 win) |
-| Speedup vs hand-written AVX2 asm (3-kernel subset) | **1.07x** (2/3 win) |
-| Speedup vs C native control (geomean) | **5.62x** (76/77 win) |
-| Median run-to-run spread | **0%** on the GitHub runner (3 rounds) |
+| Speedup vs C `-O2` (geomean) | **5.69x** (75/77 win) |
+| Speedup vs C at the *same* flags (geomean) | **1.61x** (54/77 win) |
+| Speedup vs C++ (same source, g++) (geomean) | **1.61x** (54/77 win) |
+| Speedup vs hand-written AVX2 asm (3-kernel subset) | **1.01x** (2/3 win) |
+| Speedup vs C native control (geomean) | **5.90x** (77/77 win) |
+| Median run-to-run spread | **3%** on the GitHub runner (3 rounds) |
 
-The run behind these numbers comes directly from GitHub Actions (`Full Kernel Benchmark #49659501770`, commit `18fc6c9`, `ubuntu-latest`, 4 vCPUs, `gcc 15.2.0`), not a local laptop: [`docs/RESULTS_50.md`](https://github.com/bahira/xeno-lang/blob/main/docs/RESULTS_50.md) archives the complete 77-kernel table (`fp8_dequant_f32` **28.99x**, `top_k16_f32` **6.37x**, `top_k_f32` **5.98x**, `sparse_loco_f32` **4.94x**). The asm subset is 3 kernels: treat its ratio as indicative, not a claim.
+The run behind these numbers comes directly from GitHub Actions (`Full Kernel Benchmark #49662063428`, commit `c9dc85f`, `ubuntu-latest`, 4 vCPUs, `gcc 15.2.0`), not a local laptop: [`docs/RESULTS_50.md`](https://github.com/bahira/xeno-lang/blob/main/docs/RESULTS_50.md) archives the complete 77-kernel table (`fp8_dequant_f32` **30.46x**, `top_k_f32` **7.10x**, `sparse_loco_f32` **7.06x**, `top_k16_f32` **6.83x**, `bf16_unpack_f32` **1.00x** / `5.69x` vs native). The asm subset is 3 kernels: treat its ratio as indicative, not a claim.
 
 See [`docs/RESULTS_50.md`](https://github.com/bahira/xeno-lang/blob/main/docs/RESULTS_50.md), [`docs/ci/2026-12-15_RUNS.md`](https://github.com/bahira/xeno-lang/blob/main/docs/ci/2026-12-15_RUNS.md), [`docs/XPv4_CONTEXT.md`](https://github.com/bahira/xeno-lang/blob/main/docs/XPv4_CONTEXT.md), and the [Interactive Showcase](https://bahira.github.io/xeno-lang/) for full leaderboards, XPv4 retrieval benchmarks, and reproducibility instructions.
 
@@ -90,9 +90,9 @@ Three kernels every AI stack runs, with charts generated from the measured table
 
 | Kernel | XL | C `-O2` | XL vs `-O2` | XL vs C at the same flags |
 |---|---:|---:|---:|---:|
-| `attention_f32` (4 heads x 128 keys x 64 dims) | **270.7 us** | 4.78 ms | **17.67x** | **13.74x** |
-| `gemm_f32` (128x128 x 128x128) | **90.8 us** | 1.74 ms | **19.15x** | **19.16x** |
-| `softmax_f32` (256 rows x 128) | **20.4 us** | 138.5 us | **6.77x** | **0.88x** |
+| `attention_f32` (4 heads x 128 keys x 64 dims) | **245.3 us** | 3.61 ms | **14.73x** | **11.53x** |
+| `gemm_f32` (128x128 x 128x128) | **71.8 us** | 1.37 ms | **19.05x** | **19.11x** |
+| `softmax_f32` (256 rows x 128) | **14.3 us** | 123.5 us | **8.63x** | **1.10x** |
 
 ![attention_f32: XL vs the C baselines](https://raw.githubusercontent.com/bahira/xeno-lang/main/docs/showcase/attention_f32.png)
 
