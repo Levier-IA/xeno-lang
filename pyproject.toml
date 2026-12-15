@@ -54,6 +54,10 @@ xl-lsp = "xl_lsp:main"
 [tool.setuptools]
 py-modules = ["xlc", "xlc_gpu", "xl_lsp"]
 
+# `dynamic = ["version"]` needs this: without it the wheel is 0.0.0
+[tool.setuptools.dynamic]
+version = { attr = "xlc.__version__" }
+
 [tool.setuptools.data-files]
 "share/xl/runtime" = ["runtime/xl_runtime.h", "runtime/xl_v04.h"]
 "share/xl/lib" = ["lib/xl.h", "lib/xl.c", "lib/*.xl"]

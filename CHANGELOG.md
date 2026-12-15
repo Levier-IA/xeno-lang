@@ -13,6 +13,18 @@ All notable changes to XL (Xeno-AI Language) are recorded here.
 Format: [Keep a Changelog](https://keepachangelog.com/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.2.2] - 2026-12-15
+
+### Fixed
+- `models_xl.py`: the unrolled per-layer XL variable names collided above 20
+  layers (`n_2` + `n2_0` both spelled `n20`), so Qwen2.5-0.5B (24 layers) and
+  SmolLM2 (30 layers) failed to compile. Names are now separated, with a
+  24-layer self-test, and the self-tests run in CI.
+- `models_xl.py`: LFM2 hybrid support (conv blocks with their own cache, per
+  head q/k RMSNorm, per-layer conv/attention types), verified against a tiny
+  random `Lfm2ForCausalLM` (1.3e-07) and against `LiquidAI/LFM2-350M` on a T4
+  (prefill max diff 2.1e-05 on an 11.5 scale, 4/4 greedy tokens identical).
+
 ## [1.2.1] - 2026-12-15
 
 ### Added

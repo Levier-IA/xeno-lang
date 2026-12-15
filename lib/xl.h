@@ -13,9 +13,9 @@
 
 #define XL_VERSION_MAJOR 1
 #define XL_VERSION_MINOR 2
-#define XL_VERSION_PATCH 1
+#define XL_VERSION_PATCH 2
 #define XL_VERSION ((XL_VERSION_MAJOR << 16) | (XL_VERSION_MINOR << 8) | XL_VERSION_PATCH)
-#define XL_VERSION_STRING "1.2.1"
+#define XL_VERSION_STRING "1.2.2"
 
 unsigned xl_version(void);            /* == XL_VERSION */
 const char *xl_version_string(void);  /* == XL_VERSION_STRING */
