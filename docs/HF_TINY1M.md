@@ -96,6 +96,23 @@ This is an initial measurement from one hosted CI environment, not a
 portable performance guarantee. Re-run the benchmark on target hardware
 before making deployment decisions.
 
+### Batched-prefill result (local, 2026-12-15)
+
+Same harness after `forward` became the batched prefill, on the developer
+laptop (i7-7660U, 2C/4T, Windows; `--new-tokens 8 --repeats 2`):
+
+- `parity=max_abs:1.239777e-05 cosine:1.000000000 argmax:PASS`, `KV CACHE
+  PARITY PASS`; greedy sequence `337, 299, 322, 265, 282, 295, 433, 426`,
+  identical to the CI run above.
+- XL batched prefill: `6.999 ms`; PyTorch batched prompt: `27.615 ms`.
+- Decode median: XL `0.880 ms/token`, PyTorch `27.262 ms/token` (ratio
+  `30.987x`); P95 XL `1.604 ms`, PyTorch `51.928 ms`; 14 decode steps over
+  2 repeats, all at a 19-token context.
+
+The short context flatters XL: PyTorch pays a large per-call overhead there.
+This loaded laptop is the same machine whose benchmark ratios move 17-51%
+between runs, so treat the ratios as anecdotes, not claims.
+
 ### Long-generation stress result
 
 The expanded 192-token test passed on 2026-12-15

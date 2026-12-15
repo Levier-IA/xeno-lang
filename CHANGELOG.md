@@ -9,6 +9,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versions follow
 ### Added
 - `bench/run_bench.py --kernel NAME` (repeatable): measure only the named kernels; same builds and report, so a single ratio can be re-measured without a 10-minute full run.
 - `bench/fuzz_smoke.py`: mutation fuzz smoke for the compiler - it may only ever raise `XLError`. 600 mutated programs, 0 crashes.
+- `tools/webgpu_demo.html` (+ `tools/webgpu_demo.xl`): a minimal runnable WebGPU host for the WGSL emitted by `xlc_gpu.py` - shader module, bind groups, workgroup dispatch, readback, checked against a CPU reference. Executed on a WebGPU device: `ALL PASS` (elementwise with 4 workgroups, max reduction with 1).
 - `x[a..b]`: a contiguous, zero-copy view with a static length (`&T[b-a]`, the remaining dims kept), the first slice of the view/slice work (#43). Bounds are compile-time constants and checked; a view can be an argument, indexed, sliced again and stored in a `let`. Parameters may declare `&T[N]`, and the `restrict` check now compares ranges: `f(x[0..64], x[64..128])` is accepted, `f(x, x[0..64])` and `f(x[0..4], x[2..6])` are rejected.
 - `moe_packed_f32` benchmark kernel: packed 3D expert MoE (SwiGLU per expert over `[E][F][D]` weights, weighted scatter back), ported from the routed-MoE kernel of Miyamoto-Renya/Why with an independent direct C reference.
 - `fp8_quant_f32` / `fp8_dequant_f32` benchmark kernels: FP8 E4M3 activation compression with one exact power-of-two scale per buffer, plus exhaustive nearest-code C references.

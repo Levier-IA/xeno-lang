@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>XL WebGPU demo</title></head>
+<body>
+<pre id="log"></pre>
+<script>
+// Minimal WebGPU host for WGSL emitted by xlc_gpu.py --target wgsl.
+// Serve/open this file in a WebGPU-capable browser (Chrome/Edge 113+).
+// The shader below is generated, not hand-written:
+//
+//   XL source (tools regenerates it with `python xlc_gpu.py src.xl --target wgsl -o demo.wgsl`):
+//
+//     @export fn vadd(out: f32[256], a: f32[256], b: f32[256]) { for i in 0..256 { out[i] = a[i] + b[i] } }
+//     @export fn vscale(out: f32[256], x: f32[256]) {
+//       let m: f32 = 0.0
+//       for i in 0..256 { if x[i] > m { m = x[i] } }
+//       let inv: f32 = m > 0.0 ? 1.0 / m : 0.0
+//       for i in 0..256 { out[i] = x[i] * inv }
+//     }
+
+const WGSL = `
+fn xl_silu(x: f32) -> f32 { return x / (1.0 + exp(-clamp(x, -87.0, 88.0))); }
+fn xl_gelu(x: f32) -> f32 { let u = 0.7978845608 * (x + 0.044715 * x * x * x); return 0.5 * x * (1.0 + tanh(clamp(u, -15.0, 15.0))); }
+fn xl_mish(x: f32) -> f32 { let sp = select(log(1.0 + exp(x)), x, x > 30.0); return x * tanh(sp); }
+
+var<workgroup> _xl_red0: array<f32, 64>;
+@group(0) @binding(0) var<storage, read_write> out_0: array<f32, 256>;
+@group(0) @binding(1) var<storage, read_write> a_0: array<f32, 256>;
+@group(0) @binding(2) var<storage, read_write> b_0: array<f32, 256>;
+
+@compute @workgroup_size(64)
+fn xl_vadd(@builtin(global_invocation_id) _gid: vec3<u32>, @builtin(local_invocation_id) _lid: vec3<u32>, @builtin(num_workgroups) _nwg: vec3<u32>) {
+    let _n: u32 = u32(256);
+    for (var i: u32 = u32(0) + _gid.x; i < _n; i = i + 64u * _nwg.x) {
+        out_0[i] = (a_0[i] + b_0[i]);
+    }
+}
+
+@group(0) @binding(0) var<storage, read_write> out_1: array<f32, 256>;
+@group(0) @binding(1) var<storage, read_write> x_1: array<f32, 256>;
+
+@compute @workgroup_size(64)
+fn xl_vscale(@builtin(global_invocation_id) _gid: vec3<u32>, @builtin(local_invocation_id) _lid: vec3<u32>, @builtin(num_workgroups) _nwg: vec3<u32>) {
+    var m: f32 = f32(0.0);
+    let _n_1: u32 = u32(256);
+    // reduction spans the workgroup: dispatch exactly one workgroup
+    var _acc0: f32 = m;
+    for (var i: u32 = u32(0) + _gid.x; i < _n_1; i = i + 64u * _nwg.x) {
+        if ((x_1[i] > _acc0)) {
+            _acc0 = x_1[i];
+        }
+    }
+    _xl_red0[_lid.x] = _acc0;
+    workgroupBarrier();
+    for (var _s: u32 = 64u >> 1u; _s > 0u; _s = _s >> 1u) {
+        if (_lid.x < _s) {
+            _xl_red0[_lid.x] = max(_xl_red0[_lid.x], _xl_red0[_lid.x + _s]);
+        }
+        workgroupBarrier();
+    }
+    m = _xl_red0[0];
+    workgroupBarrier();
+    var inv: f32 = select(f32(0.0), (f32(1.0) / m), (m > f32(0.0)));
+    let _n_2: u32 = u32(256);
+    for (var i: u32 = u32(0) + _gid.x; i < _n_2; i = i + 64u * _nwg.x) {
+        out_1[i] = (x_1[i] * inv);
+    }
+}
+`;
+
+const N = 256;
+const logEl = document.getElementById("log");
+const log = (s) => { logEl.textContent += s + "\n"; };
+const fail = (s) => { log("FAIL " + s); document.title = "FAIL"; };
+
+async function main() {
+  if (!navigator.gpu) { fail("navigator.gpu is missing (no WebGPU)"); return; }
+  const adapter = await navigator.gpu.requestAdapter();
+  if (!adapter) { fail("no adapter"); return; }
+  const device = await adapter.requestDevice();
+  device.addEventListener("uncapturederror", (e) => fail("GPU error: " + e.error.message));
+  const module = device.createShaderModule({ code: WGSL });
+  const info = await module.getCompilationInfo();
+  for (const m of info.messages) log(`wgsl ${m.type}: ${m.lineNum}:${m.linePos} ${m.message}`);
+  if (info.messages.some((m) => m.type === "error")) { fail("shader does not compile"); return; }
+
+  const S = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST;
+  const R = GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST;
+  const dataBuf = (arr) => {
+    const b = device.createBuffer({ size: arr.byteLength, usage: S });
+    device.queue.writeBuffer(b, 0, arr);
+    return b;
+  };
+  const readBack = async (buf, n) => {
+    const stage = device.createBuffer({ size: n * 4, usage: R });
+    const enc = device.createCommandEncoder();
+    enc.copyBufferToBuffer(buf, 0, stage, 0, n * 4);
+    device.queue.submit([enc.finish()]);
+    await stage.mapAsync(GPUMapMode.READ);
+    const out = new Float32Array(stage.getMappedRange().slice(0));
+    stage.unmap();
+    return out;
+  };
+  const pipeline = (entry) => device.createComputePipeline({ layout: "auto", compute: { module, entryPoint: entry } });
+  const run = (pipe, bufs, groups) => {
+    const bg = device.createBindGroup({
+      layout: pipe.getBindGroupLayout(0),
+      entries: bufs.map((b, i) => ({ binding: i, resource: { buffer: b } })),
+    });
+    const enc = device.createCommandEncoder();
+    const pass = enc.beginComputePass();
+    pass.setPipeline(pipe);
+    pass.setBindGroup(0, bg);
+    pass.dispatchWorkgroups(...groups);
+    pass.end();
+    device.queue.submit([enc.finish()]);
+  };
+  const same = (a, b, tol) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) <= tol * Math.max(1, Math.abs(b[i])));
+
+  // 1. elementwise: 4 workgroups of 64 cover 256 elements
+  {
+    const a = Float32Array.from({ length: N }, (_, i) => i * 0.5);
+    const b = Float32Array.from({ length: N }, (_, i) => 1 - i * 0.25);
+    const out = device.createBuffer({ size: N * 4, usage: S });
+    const pipe = pipeline("xl_vadd");
+    run(pipe, [out, dataBuf(a), dataBuf(b)], [4]);
+    const got = await readBack(out, N);
+    const want = a.map((v, i) => v + b[i]);
+    if (same(got, want, 0)) log(`PASS vadd (elementwise, 4 workgroups): out[0]=${got[0]} out[255]=${got[255]}`);
+    else fail(`vadd: out[0]=${got[0]} want ${want[0]}, out[255]=${got[255]} want ${want[255]}`);
+  }
+
+  // 2. workgroup reduction (max) + elementwise: exactly 1 workgroup
+  {
+    const x = Float32Array.from({ length: N }, (_, i) => Math.sin(i) + 2);
+    const out = device.createBuffer({ size: N * 4, usage: S });
+    const pipe = pipeline("xl_vscale");
+    run(pipe, [out, dataBuf(x)], [1]);
+    const got = await readBack(out, N);
+    const m = Math.max(...x);
+    const want = x.map((v) => v / m);
+    if (same(got, want, 1e-6)) log(`PASS vscale (workgroup max reduction, 1 workgroup): out[0]=${got[0].toFixed(6)} out[255]=${got[255].toFixed(6)}`);
+    else fail(`vscale: out[0]=${got[0]} want ${want[0]}`);
+  }
+
+  if (!logEl.textContent.includes("FAIL")) { log("ALL PASS"); document.title = "ALL PASS"; }
+}
+
+main().catch((e) => fail(e.message));
+</script>
+</body>
+</html>

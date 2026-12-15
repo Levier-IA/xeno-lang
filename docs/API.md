@@ -89,7 +89,7 @@ node's adjoint during the sweep; `ad_backward` walks the tape with it.
 ## `libxl` - the versioned runtime library
 
 `lib/xl.h` (whole API of `runtime/xl_runtime.h`, header-only) plus
-`XL_VERSION_MAJOR/MINOR/PATCH`, `XL_VERSION`, `XL_VERSION_STRING "1.0.0"`,
+`XL_VERSION_MAJOR/MINOR/PATCH`, `XL_VERSION`, `XL_VERSION_STRING "1.3.0"`,
 `xl_version()` and `xl_version_string()`. Static archive: `python lib/build_libxl.py`
 -> `lib/build/libxl.a`.
 

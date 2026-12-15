@@ -290,6 +290,20 @@ Prefill/decode timings are load-dependent and are not a speed claim.
 `python bench/fuzz_smoke.py 600` -> `600 cases, 0 non-XLError exceptions`:
 mutated programs may only fail with `XLError`, never with a Python exception.
 
+`tools/webgpu_demo.html` (WGSL from `tools/webgpu_demo.xl` via
+`python xlc_gpu.py tools/webgpu_demo.xl --target wgsl`), executed on the WebGPU
+device of the in-app Chromium:
+
+```
+PASS vadd (elementwise, 4 workgroups): out[0]=1 out[255]=64.75
+PASS vscale (workgroup max reduction, 1 workgroup): out[0]=0.666686 out[255]=0.497884
+ALL PASS
+```
+
+The vadd dispatch uses 4 workgroups (grid-stride loop); vscale's max reduction
+is a workgroup tree with barriers, so its dispatch is exactly one workgroup.
+The CUDA side still needs a real GPU for multi-block reductions.
+
 ## Verdicts
 
 | Element | Verdict |

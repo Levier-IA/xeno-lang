@@ -116,6 +116,8 @@ Measured on a Tesla T4 (sm_75, 40 SMs), same XL source compiled to CUDA and to C
 
 The generated CUDA is compiled by the real `nvcc` in CI ([`docs/v1.0/GPU_CI.md`](docs/v1.0/GPU_CI.md)); execution, limits and caveats: [`docs/v1.0/GPU.md`](docs/v1.0/GPU.md), [`docs/v1.0/T4_GPU_RUN.md`](docs/v1.0/T4_GPU_RUN.md).
 
+The generated WGSL has a minimal runnable WebGPU host in `tools/webgpu_demo.html` (bind groups, dispatch, readback, checked against a CPU reference; open it in a WebGPU browser - it prints `ALL PASS`). Its XL source is `tools/webgpu_demo.xl`.
+
 ## Language and libraries
 
 - [`docs/LANGUAGE.md`](docs/LANGUAGE.md): the reference - static shapes, structs, heap and strings, shape generics, modules, SIMD codegen, GPU codegen.
