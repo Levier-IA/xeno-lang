@@ -119,23 +119,23 @@ quantized runtimes, or GPU inference.
 The CI was then extended to 240 generated tokens, reaching 251 of the
 checkpoint's 256 context positions
 ([run 49428574358](https://github.com/bahira/xeno-lang/actions/runs/49428574358)).
-All 240 generated tokens and their per-step logits matched PyTorch.
+All 240 generated tokens and their per-step logits matched PyTorch. The PyTorch baseline reported its `sdpa` attention implementation.
 
 - Maximum absolute logit error: `2.31266e-05`.
 - Cosine similarity on the prompt's final-position logits: `0.999999940`.
-- XL median decode: `0.221 ms/token`; P95 `0.293 ms`.
-- PyTorch median decode: `0.931 ms/token`; P95 `1.001 ms`.
-- XL throughput: `4,521 tokens/s`; PyTorch: `1,074 tokens/s`.
-- Observed ratio: `4.209x`, with 478 decode samples over 2 repeats.
+- XL median decode: `0.220 ms/token`; P95 `0.295 ms`.
+- PyTorch median decode: `0.963 ms/token`; P95 `1.037 ms`.
+- XL throughput: `4,553.5 tokens/s`; PyTorch: `1,038.7 tokens/s`.
+- Observed ratio: `4.384x`, with 478 decode samples over 2 repeats.
 
 The context buckets expose the expected attention-length cost:
 
 | Cached context | XL median | PyTorch median |
 |---|---:|---:|
-| 0–63 | 0.164 ms | 0.892 ms |
-| 64–127 | 0.196 ms | 0.914 ms |
-| 128–191 | 0.243 ms | 0.943 ms |
-| 192–255 | 0.281 ms | 0.977 ms |
+| 0–63 | 0.161 ms | 0.915 ms |
+| 64–127 | 0.196 ms | 0.943 ms |
+| 128–191 | 0.240 ms | 0.974 ms |
+| 192–255 | 0.281 ms | 1.007 ms |
 
 This shows XL latency increasing as the cache grows, while remaining faster
 than this particular eager PyTorch baseline. These figures are specific to
