@@ -121,7 +121,7 @@ def torch_model():
     from transformers import AutoModelForCausalLM
     torch.set_num_threads(1)
     model = AutoModelForCausalLM.from_pretrained(
-        REPO_ID, subfolder="hf", revision=REVISION, torch_dtype=torch.float32,
+        REPO_ID, subfolder="hf", revision=REVISION, dtype=torch.float32,
     ).to("cpu")
     model.eval()
     cache_arg = "cache" if "cache" in inspect.signature(model.forward).parameters else "past_key_values"
@@ -142,16 +142,19 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--prompt", default="Tom and Jerry are ")
     ap.add_argument("--new-tokens", type=int, default=16)
+    ap.add_argument("--prompt-repeat", type=int, default=1,
+                    help="repeat the prompt N times to test longer prefill/context")
     ap.add_argument("--repeats", type=int, default=5)
     ap.add_argument("--cache-dir", type=Path, default=Path.home() / ".cache" / "xeno-hf")
     ap.add_argument("--atol", type=float, default=3e-3)
     ap.add_argument("--rtol", type=float, default=3e-3)
     args = ap.parse_args()
-    if args.new_tokens < 0 or args.repeats < 1:
-        ap.error("--new-tokens must be >= 0 and --repeats >= 1")
+    if args.new_tokens < 0 or args.repeats < 1 or args.prompt_repeat < 1:
+        ap.error("--new-tokens must be >= 0, --prompt-repeat >= 1 and --repeats >= 1")
 
     cfg, weights, tokenizer, layer_w, ff = load_assets(args.cache_dir)
-    token_ids = list(tokenizer.encode(args.prompt, out_type=int, add_bos=True, add_eos=False))
+    prompt_text = " ".join([args.prompt.strip()] * args.prompt_repeat)
+    token_ids = list(tokenizer.encode(prompt_text, out_type=int, add_bos=True, add_eos=False))
     if not token_ids or len(token_ids) + args.new_tokens > SEQ:
         ap.error(f"prompt + generated tokens must fit the {SEQ}-token context")
     torch, model, cache_arg = torch_model()
@@ -224,7 +227,7 @@ def main():
             t0 = time.perf_counter()
             out = model(input_ids=ids, use_cache=True)
             torch_pre.append(time.perf_counter() - t0)
-            past = out.past_key_values
+            past = output_cache(out)
             token = int(out.logits[0, -1].argmax())
             for step in range(max(0, args.new_tokens - 1)):
                 t0 = time.perf_counter()
@@ -244,14 +247,24 @@ def main():
 
     print(f"checkpoint={REPO_ID}@{REVISION}")
     print(f"prompt_tokens={len(token_ids)} generated_tokens={len(generated)}")
+    print(f"context_tokens={len(token_ids) + len(generated)}")
     print(f"greedy_tokens={generated}")
     print(f"parity=max_abs:{max_abs:.7g} cosine:{cosine:.9f} argmax:PASS")
     print(f"XL prefill (sequential cache fill): {median_ms(xl_pre):.3f} ms")
     print(f"PyTorch prefill (batched prompt):    {median_ms(torch_pre):.3f} ms")
     if xl_dec and torch_dec:
-        print(f"XL decode median:                    {median_ms(xl_dec):.3f} ms/token")
-        print(f"PyTorch decode median:               {median_ms(torch_dec):.3f} ms/token")
-        print(f"decode speed ratio (PyTorch/XL):      {median_ms(torch_dec) / median_ms(xl_dec):.3f}x")
+        xl_ms, torch_ms = median_ms(xl_dec), median_ms(torch_dec)
+        xl_p95 = float(np.percentile(np.asarray(xl_dec) * 1000.0, 95))
+        torch_p95 = float(np.percentile(np.asarray(torch_dec) * 1000.0, 95))
+        n_decode = len(xl_dec)
+        print(f"XL decode median:                    {xl_ms:.3f} ms/token")
+        print(f"PyTorch decode median:               {torch_ms:.3f} ms/token")
+        print(f"XL decode p95:                       {xl_p95:.3f} ms/token")
+        print(f"PyTorch decode p95:                  {torch_p95:.3f} ms/token")
+        print(f"XL decode throughput:                {1000.0 / xl_ms:.1f} tokens/s")
+        print(f"PyTorch decode throughput:           {1000.0 / torch_ms:.1f} tokens/s")
+        print(f"decode speed ratio (PyTorch/XL):      {torch_ms / xl_ms:.3f}x")
+        print(f"measured decode steps:               {n_decode} ({args.repeats} repeats)")
     print("KV CACHE PARITY PASS")
 
 
