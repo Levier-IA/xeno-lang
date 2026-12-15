@@ -307,6 +307,20 @@ fn f(x: f32) -> f32 { return sqrtf(x) }
         with self.assertRaises(xlc.XLError):
             compile_src("fn f(x: f64) -> f64 { return spear_fast_silu(x) }")
 
+    def test_local_shadows_global_const(self):
+        code, _ = compile_src("""
+const N: usize = 16
+@export
+fn sum_n(n_val: usize) -> usize {
+  let N: usize = n_val
+  let acc: usize = 0
+  for i in 0..N { acc += i }
+  return acc
+}
+""")
+        self.assertIn("_end = (size_t)(N)", code)
+        self.assertNotIn("_end = (size_t)(16)", code)
+
     def test_runtime_header(self):
         # tests/test_runtime.c was never built by anything; run it here
         with tempfile.TemporaryDirectory() as d:

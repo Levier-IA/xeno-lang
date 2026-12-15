@@ -31,7 +31,8 @@ except ImportError:  # pragma: no cover - numpy is the optional second opinion
 # the exported surface of lib/autodiff.xl
 EXPORTS = {
     "tape_init", "ad_leaf", "ad_add", "ad_mul", "ad_matmul", "ad_sum",
-    "ad_relu", "ad_softmax", "ad_backward", "ad_value", "ad_grad",
+    "ad_relu", "ad_softmax", "ad_silu", "ad_spear_silu", "ad_spear_sigmoid",
+    "ad_backward", "ad_value", "ad_grad",
 }
 
 DRIVER = r"""
@@ -87,6 +88,9 @@ size_t xl_ad_matmul(Tape *t, size_t a, size_t b);
 size_t xl_ad_sum(Tape *t, size_t a);
 size_t xl_ad_relu(Tape *t, size_t a);
 size_t xl_ad_softmax(Tape *t, size_t a);
+size_t xl_ad_silu(Tape *t, size_t a);
+size_t xl_ad_spear_silu(Tape *t, size_t a);
+size_t xl_ad_spear_sigmoid(Tape *t, size_t a);
 void xl_ad_backward(Tape *t);
 bool xl_ad_value(Tape *t, size_t i, Tensor *out);
 bool xl_ad_grad(Tape *t, size_t i, Tensor *out);
@@ -144,6 +148,17 @@ static size_t g_chain(Tape *t, const Tensor *p) {
     size_t r = xl_ad_relu(t, s);
     size_t m = xl_ad_softmax(t, r);
     return xl_ad_sum(t, m);
+}
+
+static size_t g_spear_acts(Tape *t, const Tensor *p) {
+    size_t a = xl_ad_leaf(t, (Tensor *)&p[0]);   /* 2 x 4 */
+    size_t b = xl_ad_leaf(t, (Tensor *)&p[1]);   /* 2 x 4 */
+    size_t c = xl_ad_add(t, a, b);
+    size_t s1 = xl_ad_silu(t, c);
+    size_t s2 = xl_ad_spear_sigmoid(t, c);
+    size_t s3 = xl_ad_spear_silu(t, s2);        /* s2 > 0 everywhere -> away from 0 kink */
+    size_t mix = xl_ad_mul(t, s1, s3);
+    return xl_ad_sum(t, mix);
 }
 
 /* ------------------------------------------------------------------ driver */
@@ -278,6 +293,11 @@ int main(void) {
     init_t(&L[2], 2, 3, 1);
     gradcheck("chain", g_chain, L, 3);
 
+    /* spear_acts: silu + spear_fast_sigmoid + spear_fast_silu */
+    init_t(&L[0], 2, 4, 0.5f);
+    init_t(&L[1], 2, 4, 0.5f);
+    gradcheck("spear_acts", g_spear_acts, L, 2);
+
     /* ---- tape error paths: a failure is reported, not silently recorded ---- */
     Tape t;
     xl_tape_init(&t);
@@ -318,7 +338,7 @@ class TestAutodiff(unittest.TestCase):
         # the manifest covers the whole module graph: tensor's 23 exports plus ours
         names = {m["name"] for m in manifest}
         self.assertLessEqual(EXPORTS, names)
-        self.assertEqual(34, len(names))
+        self.assertEqual(37, len(names))
         with tempfile.TemporaryDirectory() as d:
             c = os.path.join(d, "autodiff.c")
             drv = os.path.join(d, "main.c")

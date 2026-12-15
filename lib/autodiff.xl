@@ -31,6 +31,9 @@ const OP_MATMUL: u32 = 3
 const OP_SUM: u32 = 4
 const OP_RELU: u32 = 5
 const OP_SOFTMAX: u32 = 6
+const OP_SILU: u32 = 7
+const OP_SPEAR_SILU: u32 = 8
+const OP_SPEAR_SIGMOID: u32 = 9
 
 struct ADNode {
   op: u32
@@ -152,6 +155,37 @@ fn ad_softmax(t: &Tape, a: usize) -> usize {
   return i
 }
 
+@export
+fn ad_silu(t: &Tape, a: usize) -> usize {
+  if a >= t.n { return ADNONE }
+  let i: usize = tape_push(t, OP_SILU, a, ADNONE, t.nodes[a].val.rows, t.nodes[a].val.cols)
+  if i == ADNONE { return ADNONE }
+  let n: usize = t.nodes[a].val.rows * t.nodes[a].val.cols
+  for j in 0..n { t.nodes[i].val.data[j] = silu_fast(t.nodes[a].val.data[j]) }
+  return i
+}
+
+// SPEAR algebraic fast-slots for zero-transcendental forward + backward passes
+@export
+fn ad_spear_silu(t: &Tape, a: usize) -> usize {
+  if a >= t.n { return ADNONE }
+  let i: usize = tape_push(t, OP_SPEAR_SILU, a, ADNONE, t.nodes[a].val.rows, t.nodes[a].val.cols)
+  if i == ADNONE { return ADNONE }
+  let n: usize = t.nodes[a].val.rows * t.nodes[a].val.cols
+  for j in 0..n { t.nodes[i].val.data[j] = spear_fast_silu(t.nodes[a].val.data[j]) }
+  return i
+}
+
+@export
+fn ad_spear_sigmoid(t: &Tape, a: usize) -> usize {
+  if a >= t.n { return ADNONE }
+  let i: usize = tape_push(t, OP_SPEAR_SIGMOID, a, ADNONE, t.nodes[a].val.rows, t.nodes[a].val.cols)
+  if i == ADNONE { return ADNONE }
+  let n: usize = t.nodes[a].val.rows * t.nodes[a].val.cols
+  for j in 0..n { t.nodes[i].val.data[j] = spear_fast_sigmoid(t.nodes[a].val.data[j]) }
+  return i
+}
+
 // ------------------------------------------------------ backward (adjoints)
 
 fn ad_backward_node(t: &Tape, i: usize) -> void {
@@ -215,6 +249,23 @@ fn ad_backward_node(t: &Tape, i: usize) -> void {
         t.nodes[pa].adj.data[base + c] += t.nodes[i].saved.data[base + c] *
           (t.nodes[i].adj.data[base + c] - f32(dot))
       }
+    }
+  } else if op == OP_SILU {
+    for j in 0..n {
+      let x: f32 = t.nodes[pa].val.data[j]
+      let s: f32 = sigmoid_fast(x)
+      t.nodes[pa].adj.data[j] += t.nodes[i].adj.data[j] * (s + x * s * (1.0 - s))
+    }
+  } else if op == OP_SPEAR_SILU {
+    for j in 0..n {
+      if t.nodes[pa].val.data[j] > 0.0 {
+        t.nodes[pa].adj.data[j] += t.nodes[i].adj.data[j] * 1.016356
+      }
+    }
+  } else if op == OP_SPEAR_SIGMOID {
+    for j in 0..n {
+      let d: f32 = 1.369594 + fabs(t.nodes[pa].val.data[j])
+      t.nodes[pa].adj.data[j] += t.nodes[i].adj.data[j] * (0.619014 * 1.369594 / (d * d))
     }
   }
 }

@@ -1370,8 +1370,10 @@ class Checker:
             if e.name in self.genv:
                 t = Type("usize")
             elif e.name in env:
+                setattr(e, "_is_local", True)
                 t = env[e.name]
             elif e.name in self.consts:
+                setattr(e, "_is_local", False)
                 t = self.const_types.get(e.name, Type("usize"))
             else:
                 raise XLError(f"unknown identifier {e.name!r}")
@@ -2564,7 +2566,7 @@ class Codegen:
         if isinstance(e, Ident):
             if e.name in self.ck.genv:
                 return cval(self.ck.genv[e.name])
-            if e.name in self.ck.consts:
+            if not getattr(e, "_is_local", False) and e.name in self.ck.consts:
                 return cval(self.ck.consts[e.name])
             return e.name
         if isinstance(e, Cast):

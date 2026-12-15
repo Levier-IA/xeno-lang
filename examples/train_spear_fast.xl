@@ -1,0 +1,103 @@
+// train_spear_fast.xl - zero-transcendental tiny-dataset training using SPEAR fast-slots
+// (ad_spear_sigmoid + ad_spear_silu) on the XL autodiff tape + Adam.
+// Run: python examples/build.py train_spear_fast
+//
+// Dataset: 16 samples, y = x0*x0 + x1 - 0.5*x2 (non-linear), trained with zero exp/tanh/erf calls.
+import tensor
+import autodiff
+
+const N: usize = 16
+const IN: usize = 4
+const H: usize = 16
+const STEPS: usize = 2000
+const LR: f32 = 0.0005
+const B1: f32 = 0.9
+const B2: f32 = 0.999
+const EPS: f32 = 0.00000001
+
+fn adam(p: &Tensor, g: &Tensor, m: &Tensor, v: &Tensor, t: usize) -> void {
+  let bc1: f32 = 1.0 - pow(B1, f32(t))
+  let bc2: f32 = 1.0 - pow(B2, f32(t))
+  for i in 0..(p.rows * p.cols) {
+    m.data[i] = B1 * m.data[i] + (1.0 - B1) * g.data[i]
+    v.data[i] = B2 * v.data[i] + (1.0 - B2) * g.data[i] * g.data[i]
+    let mh: f32 = m.data[i] / bc1
+    let vh: f32 = v.data[i] / bc2
+    p.data[i] = p.data[i] - LR * mh / (sqrt(vh) + EPS)
+  }
+}
+
+@export
+fn run() -> void {
+  let x: Tensor
+  tensor_init(&x, N, IN)
+  let y: Tensor
+  tensor_init(&y, N, 1)
+  for i in 0..N {
+    let x0: f32 = f32(i % 5) * 0.25 - 0.5
+    let x1: f32 = f32((i / 5) % 4) * 0.3 - 0.3
+    let x2: f32 = f32(i % 3) * 0.2
+    let x3: f32 = 1.0
+    x.data[i * IN + 0] = x0
+    x.data[i * IN + 1] = x1
+    x.data[i * IN + 2] = x2
+    x.data[i * IN + 3] = x3
+    y.data[i] = 0.0 - (x0 * x0 + x1 - 0.5 * x2)
+  }
+
+  let w1: Tensor
+  tensor_init(&w1, IN, H)
+  let w2: Tensor
+  tensor_init(&w2, H, 1)
+  for k in 0..(IN * H) { w1.data[k] = 0.35 * f32(k % 7) / 7.0 - 0.17 }
+  for k in 0..H { w2.data[k] = 0.08 * f32(k % 5) / 5.0 - 0.03 }
+
+  let m1: Tensor
+  tensor_init(&m1, IN, H)
+  let v1: Tensor
+  tensor_init(&v1, IN, H)
+  let m2: Tensor
+  tensor_init(&m2, H, 1)
+  let v2: Tensor
+  tensor_init(&v2, H, 1)
+
+  let first: f32 = 0.0
+  let last: f32 = 0.0
+  for step in 0..STEPS {
+    let t: Tape
+    tape_init(&t)
+    let nx: usize = ad_leaf(&t, &x)
+    let nw1: usize = ad_leaf(&t, &w1)
+    let nw2: usize = ad_leaf(&t, &w2)
+    let ny: usize = ad_leaf(&t, &y)
+    let h1: usize = ad_spear_sigmoid(&t, ad_matmul(&t, nx, nw1))
+    let p: usize = ad_matmul(&t, h1, nw2)
+    let e: usize = ad_add(&t, p, ny)
+    let loss: usize = ad_sum(&t, ad_mul(&t, e, e))
+    ad_backward(&t)
+
+    let v: Tensor
+    let g1: Tensor
+    let g2: Tensor
+    ad_value(&t, loss, &v)
+    ad_grad(&t, nw1, &g1)
+    ad_grad(&t, nw2, &g2)
+
+    last = v.data[0]
+    if step == 0 { first = last }
+    if step % 400 == 0 {
+      print("step ")
+      print(step)
+      print(" loss = ")
+      print(last)
+      newline()
+    }
+    adam(&w1, &g1, &m1, &v1, step + 1)
+    adam(&w2, &g2, &m2, &v2, step + 1)
+  }
+  print("train_spear_fast: loss ")
+  print(first)
+  print(" -> ")
+  print(last)
+  newline()
+}
