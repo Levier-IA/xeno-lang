@@ -11,63 +11,63 @@
   </defs>
   <rect x="1" y="1" width="958" height="578" rx="14" fill="url(#bg)" stroke="#30363d"/>
   <text x="40" y="50" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#e6edf3">XL - 77-kernel benchmark dashboard</text>
-  <text x="40" y="76" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">GitHub Actions Ubuntu (#49650092153 @ b16c7a0 + #49652475260 @ 63c621c) · SPEAR vectorized runtime &amp; autodiff</text>
+  <text x="40" y="76" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">GitHub Actions Ubuntu (#49659501770 @ 18fc6c9 + #49659500441) · AVX2/NEON u8-LUT, argmax &amp; top-k passes</text>
 
   <!-- KPI row -->
   <rect x="40" y="96" width="210" height="82" rx="10" fill="#161b22" stroke="#30363d"/>
   <text x="58" y="122" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11" fill="#8b949e">GEOMEAN VS C -O2</text>
-  <text x="58" y="154" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="28" font-weight="700" fill="#3fb950">5.13x</text>
-  <text x="58" y="170" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11" fill="#8b949e">74/77 faster · 72/77 vs native (5.32x)</text>
+  <text x="58" y="154" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="28" font-weight="700" fill="#3fb950">5.62x</text>
+  <text x="58" y="170" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11" fill="#8b949e">75/77 faster · 76/77 vs native</text>
 
   <rect x="266" y="96" width="210" height="82" rx="10" fill="#161b22" stroke="#30363d"/>
   <text x="284" y="122" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11" fill="#8b949e">SAME FLAGS &amp; C++</text>
-  <text x="284" y="154" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="28" font-weight="700" fill="#58a6ff">1.47x / 1.48x</text>
-  <text x="284" y="170" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11" fill="#8b949e">44/77 vs C eq-flags · 49/77 vs C++</text>
+  <text x="284" y="154" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="28" font-weight="700" fill="#58a6ff">1.64x / 1.64x</text>
+  <text x="284" y="170" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11" fill="#8b949e">49/77 eq-flags · 51/77 C++ · 2/3 asm</text>
 
   <rect x="492" y="96" width="210" height="82" rx="10" fill="#161b22" stroke="#30363d"/>
   <text x="510" y="122" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11" fill="#8b949e">PARITY &amp; STABILITY</text>
   <text x="510" y="154" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="28" font-weight="700" fill="#3fb950">0 fails</text>
-  <text x="510" y="170" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11" fill="#8b949e">77/77 parity PASS · 0.0% spread</text>
+  <text x="510" y="170" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11" fill="#8b949e">77/77 parity · 49/49 special · 0% spread</text>
 
   <rect x="718" y="96" width="202" height="82" rx="10" fill="#161b22" stroke="#30363d"/>
-  <text x="736" y="122" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11" fill="#8b949e">COMPILER &amp; SPEAR AD</text>
-  <text x="736" y="154" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="28" font-weight="700" fill="#a371f7">65 tests</text>
-  <text x="736" y="170" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11" fill="#8b949e">SPEAR fast-slots · train 1.77-&gt;0.04</text>
+  <text x="736" y="122" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11" fill="#8b949e">SELECTION &amp; QUANT GAINS</text>
+  <text x="736" y="154" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="28" font-weight="700" fill="#a371f7">28.99x</text>
+  <text x="736" y="170" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11" fill="#8b949e">fp8 · top_k16 6.37x · loco 4.94x</text>
 
-  <text x="40" y="212" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#e6edf3">Top speedups vs C (-O2) from docs/RESULTS_50.md (#49650092153)</text>
+  <text x="40" y="212" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#e6edf3">Top speedups vs C (-O2) from docs/RESULTS_50.md (#49659501770)</text>
 
-  <!-- Bars scaled linearly to max 68.82x -> 520px -->
+  <!-- Bars scaled linearly to max 69.73x -> 520px -->
   <text x="240" y="246" text-anchor="end" font-family="Consolas, monospace" font-size="13" fill="#e6edf3">dropout_f32</text>
   <rect x="255" y="233" width="520" height="16" rx="4" fill="url(#bar)"/>
-  <text x="785" y="246" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#3fb950">68.82x</text>
+  <text x="785" y="246" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#3fb950">69.73x</text>
 
   <text x="240" y="284" text-anchor="end" font-family="Consolas, monospace" font-size="13" fill="#e6edf3">rope_f32</text>
-  <rect x="255" y="271" width="259" height="16" rx="4" fill="url(#bar)"/>
-  <text x="524" y="284" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#3fb950">34.33x</text>
+  <rect x="255" y="271" width="249" height="16" rx="4" fill="url(#bar)"/>
+  <text x="514" y="284" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#3fb950">33.37x</text>
 
-  <text x="240" y="322" text-anchor="end" font-family="Consolas, monospace" font-size="13" fill="#e6edf3">gemm_f32</text>
-  <rect x="255" y="309" width="144" height="16" rx="4" fill="url(#bar)"/>
-  <text x="409" y="322" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#58a6ff">19.04x</text>
+  <text x="240" y="322" text-anchor="end" font-family="Consolas, monospace" font-size="13" fill="#e6edf3">gemm_bias_relu_f32</text>
+  <rect x="255" y="309" width="223" height="16" rx="4" fill="url(#bar)"/>
+  <text x="488" y="322" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#3fb950">29.96x</text>
 
-  <text x="240" y="360" text-anchor="end" font-family="Consolas, monospace" font-size="13" fill="#e6edf3">pareto_exp_f32</text>
-  <rect x="255" y="347" width="135" height="16" rx="4" fill="url(#bar)"/>
-  <text x="400" y="360" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#58a6ff">17.85x</text>
+  <text x="240" y="360" text-anchor="end" font-family="Consolas, monospace" font-size="13" fill="#e6edf3">fp8_dequant_f32</text>
+  <rect x="255" y="347" width="216" height="16" rx="4" fill="url(#bar)"/>
+  <text x="481" y="360" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#a371f7">28.99x</text>
 
-  <text x="240" y="398" text-anchor="end" font-family="Consolas, monospace" font-size="13" fill="#e6edf3">gemm_bias_relu_f32</text>
-  <rect x="255" y="385" width="133" height="16" rx="4" fill="url(#bar)"/>
-  <text x="398" y="398" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#58a6ff">17.62x</text>
+  <text x="240" y="398" text-anchor="end" font-family="Consolas, monospace" font-size="13" fill="#e6edf3">gemm_f32</text>
+  <rect x="255" y="385" width="214" height="16" rx="4" fill="url(#bar)"/>
+  <text x="479" y="398" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#58a6ff">28.70x</text>
 
-  <text x="240" y="436" text-anchor="end" font-family="Consolas, monospace" font-size="13" fill="#e6edf3">sinkhorn_4x4_f32</text>
-  <rect x="255" y="423" width="128" height="16" rx="4" fill="url(#bar)"/>
-  <text x="393" y="436" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#58a6ff">16.99x</text>
+  <text x="240" y="436" text-anchor="end" font-family="Consolas, monospace" font-size="13" fill="#e6edf3">attention_f32</text>
+  <rect x="255" y="423" width="124" height="16" rx="4" fill="url(#bar)"/>
+  <text x="389" y="436" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#58a6ff">16.68x</text>
 
-  <text x="240" y="474" text-anchor="end" font-family="Consolas, monospace" font-size="13" fill="#e6edf3">rope_backward_f32</text>
-  <rect x="255" y="461" width="118" height="16" rx="4" fill="url(#bar)"/>
-  <text x="383" y="474" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#58a6ff">15.58x</text>
+  <text x="240" y="474" text-anchor="end" font-family="Consolas, monospace" font-size="13" fill="#e6edf3">pareto_exp_f32</text>
+  <rect x="255" y="461" width="120" height="16" rx="4" fill="url(#bar)"/>
+  <text x="385" y="474" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#58a6ff">16.07x</text>
 
-  <text x="240" y="512" text-anchor="end" font-family="Consolas, monospace" font-size="13" fill="#e6edf3">attention_f32</text>
-  <rect x="255" y="499" width="111" height="16" rx="4" fill="url(#bar)"/>
-  <text x="376" y="512" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#58a6ff">14.73x</text>
+  <text x="240" y="512" text-anchor="end" font-family="Consolas, monospace" font-size="13" fill="#e6edf3">sinkhorn_4x4_f32</text>
+  <rect x="255" y="499" width="114" height="16" rx="4" fill="url(#bar)"/>
+  <text x="379" y="512" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#58a6ff">15.22x</text>
 
-  <text x="40" y="554" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11" fill="#8b949e">github.com/bahira/xeno-lang · 3 slowest (scalar loop / 2-pass): sparse_loco_f32 (0.76x), fp8_dequant_f32 (0.85x), top_k16_f32 (0.99x)</text>
+  <text x="40" y="554" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11" fill="#8b949e">github.com/bahira/xeno-lang · Only 2 near-ties &lt;= 1.00x vs C -O2: bf16_unpack_f32 (1.00x), plato_adjoint_f64 (0.98x)</text>
 </svg>

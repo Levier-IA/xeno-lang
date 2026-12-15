@@ -7,6 +7,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versions follow
 ## Unreleased
 
 ### Added & Fixed
+- `xlc.py`, `tests/test_simd_codegen.py`: added general pure `u8 -> f32` stack-LUT hoisting + vector loads (`fp8_dequant_f32` **28.99x** vs C `-O2`), AVX2/NEON mask-guarded running `argmax` (`sparse_loco_f32` **4.94x**), and threshold-guarded `top-k` call pre-filtering (`top_k16_f32` **6.37x**, `top_k_f32` **5.98x**), pushing CI (`#49659501770`, `18fc6c9`) to **75/77** wins (**5.62x** geomean vs C `-O2`, **1.64x** equal flags, **76/77** vs C native, `0` parity failures).
 - `runtime/xl_runtime.h`, `xlc.py`, `xlc_gpu.py`: vectorized `xl_sigmoid_f`, `xl_softplus`, `xl_mish`, `xl_swiglu`, `xl_normcdf` (`#ifdef XL_STRICT_LIBM` fallback) and added `xl_log_fast`, `xl_erf_fast` (A&S 7.1.26), and 8 pure-ALU SPEAR fast-slots (`spear_fast_*`, `FAST1`/`FAST2` in C99/WGSL/CUDA).
 - `xlc.py`: fixed `_infer` (`_is_local`) and `expr()` lexical shadowing bug where global `const N` overwrote local `let N` inside imported `autodiff` functions such as `ad_matmul`.
 - `lib/autodiff.xl`, `examples/train_spear_fast.xl`, `tests/test_autodiff.py`, `tests/test_train.py`: added `ad_silu`, `ad_spear_silu`, and `ad_spear_sigmoid` VJPs (<1e-4 gradcheck) plus zero-transcendental tiny-dataset MLP training (`1.76671827 -> 0.0435107872` loss).

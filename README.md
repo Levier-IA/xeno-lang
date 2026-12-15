@@ -55,14 +55,14 @@ Every number below comes from the latest full run (`docs/RESULTS_50.md`, regener
 | Parity failures (XL vs the C reference) | **0** |
 | Special-value parity failures | **0** (over 49 float kernels) |
 | Compiler tests | **65**, all green |
-| Speedup vs C `-O2` (geomean) | **5.13x** (74/77 win) |
-| Speedup vs C at the *same* flags (geomean) | **1.47x** (44/77 win) |
-| Speedup vs C++ (same source, g++) (geomean) | **1.48x** (49/77 win) |
-| Speedup vs hand-written AVX2 asm (3-kernel subset) | **1.00x** (2/3) |
-| Speedup vs C native control (geomean) | **5.32x** (72/77 win) |
+| Speedup vs C `-O2` (geomean) | **5.62x** (75/77 win) |
+| Speedup vs C at the *same* flags (geomean) | **1.64x** (49/77 win) |
+| Speedup vs C++ (same source, g++) (geomean) | **1.64x** (51/77 win) |
+| Speedup vs hand-written AVX2 asm (3-kernel subset) | **1.07x** (2/3 win) |
+| Speedup vs C native control (geomean) | **5.62x** (76/77 win) |
 | Median run-to-run spread | **0%** on the GitHub runner (3 rounds) |
 
-The run behind these numbers comes directly from GitHub Actions (`Full Kernel Benchmark #49650092153`, commit `b16c7a0`, `ubuntu-latest`, 4 vCPUs, `gcc 15.2.0`), not a local laptop: [`docs/RESULTS_50.md`](https://github.com/bahira/xeno-lang/blob/main/docs/RESULTS_50.md) archives the complete 77-kernel table. The asm subset is 3 kernels: treat its ratio as indicative, not a claim.
+The run behind these numbers comes directly from GitHub Actions (`Full Kernel Benchmark #49659501770`, commit `18fc6c9`, `ubuntu-latest`, 4 vCPUs, `gcc 15.2.0`), not a local laptop: [`docs/RESULTS_50.md`](https://github.com/bahira/xeno-lang/blob/main/docs/RESULTS_50.md) archives the complete 77-kernel table (`fp8_dequant_f32` **28.99x**, `top_k16_f32` **6.37x**, `top_k_f32` **5.98x**, `sparse_loco_f32` **4.94x**). The asm subset is 3 kernels: treat its ratio as indicative, not a claim.
 
 See [`docs/RESULTS_50.md`](https://github.com/bahira/xeno-lang/blob/main/docs/RESULTS_50.md), [`docs/ci/2026-12-15_RUNS.md`](https://github.com/bahira/xeno-lang/blob/main/docs/ci/2026-12-15_RUNS.md), [`docs/XPv4_CONTEXT.md`](https://github.com/bahira/xeno-lang/blob/main/docs/XPv4_CONTEXT.md), and the [Interactive Showcase](https://bahira.github.io/xeno-lang/) for full leaderboards, XPv4 retrieval benchmarks, and reproducibility instructions.
 
