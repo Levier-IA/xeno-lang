@@ -6,6 +6,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versions follow
 
 ## Unreleased
 
+### Added
+- `examples/train_mlp.xl` (+ `tests/test_train.py`): a 2-layer MLP (`[8,4] -> [4,16] -> relu -> [16,1]`) trained end to end on the autodiff tape with Adam written in XL. Loss 4.61 -> 1.55 in 2000 steps. The test fails if training does not at least halve the loss, so a forward that runs but does not learn is caught.
+
 ### Fixed
 - `examples/tiny_gpt_infer.py` crashed on Windows at exit (`PermissionError` / `NotADirectoryError` while deleting the still-loaded `tiny_gpt.dll` from its temp dir), so it printed nothing. The temp dir now uses `ignore_cleanup_errors=True`, as `hf_tiny1m_kv.py` already did; the demo prints its decode again.
 

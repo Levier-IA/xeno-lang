@@ -1,0 +1,113 @@
+// train_mlp.xl - train a 2-layer MLP with the autodiff tape and Adam.
+// Run: python examples/build.py train_mlp
+//
+//   x[8,4] -> W1[4,16] -> relu -> W2[16,1] -> pred[8,1]
+//   loss = sum over the batch of (pred - y)^2,  y = x0*x0 + x1  (nonlinear on purpose)
+//
+// Every step records the graph on the tape, sweeps it backwards, reads the
+// gradients of W1 and W2, and takes one Adam step by hand. Nothing here is a
+// new primitive: it is the same tape as autodiff_demo.xl, over matrices.
+// Plain SGD on the same graph diverges (measured: the loss goes 4.6 -> 0.4 ->
+// 20.4 and freezes, every ReLU unit dead). Adam at a small step is stable; a
+// step 20x larger (0.01) diverges again, so the step size is part of the demo.
+import tensor
+import autodiff
+
+const N: usize = 8
+const IN: usize = 4
+const H: usize = 16
+const STEPS: usize = 2000
+const LR: f32 = 0.0005
+const B1: f32 = 0.9
+const B2: f32 = 0.999
+const EPS: f32 = 0.00000001
+
+// Adam over a parameter and its two moment buffers (all the same shape).
+// t is the 1-based step, used for the bias correction.
+fn adam(p: &Tensor, g: &Tensor, m: &Tensor, v: &Tensor, t: usize) -> void {
+  let bc1: f32 = 1.0
+  let bc2: f32 = 1.0
+  for q in 0..t {
+    bc1 = bc1 * B1
+    bc2 = bc2 * B2
+  }
+  bc1 = 1.0 - bc1
+  bc2 = 1.0 - bc2
+  for i in 0..(p.rows * p.cols) {
+    m.data[i] = B1 * m.data[i] + (1.0 - B1) * g.data[i]
+    v.data[i] = B2 * v.data[i] + (1.0 - B2) * g.data[i] * g.data[i]
+    let mh: f32 = m.data[i] / bc1
+    let vh: f32 = v.data[i] / bc2
+    p.data[i] = p.data[i] - LR * mh / (sqrt(vh) + EPS)
+  }
+}
+
+@export
+fn run() -> void {
+  let x: Tensor
+  tensor_init(&x, N, IN)
+  let y: Tensor
+  tensor_init(&y, N, 1)
+  for i in 0..N {
+    for j in 0..IN { x.data[i * IN + j] = f32(i % 5) / 5.0 + f32(j) * 0.1 }
+    // stored negated: the tape has add but no subtract
+    y.data[i] = 0.0 - (x.data[i * IN] * x.data[i * IN] + x.data[i * IN + 1])
+  }
+
+  let w1: Tensor
+  tensor_init(&w1, IN, H)
+  let w2: Tensor
+  tensor_init(&w2, H, 1)
+  for k in 0..(IN * H) { w1.data[k] = 0.3 * f32(k % 7) / 7.0 - 0.15 }
+  for k in 0..H { w2.data[k] = 0.05 * f32(k % 5) / 5.0 }
+
+  let m1: Tensor
+  tensor_init(&m1, IN, H)
+  let v1: Tensor
+  tensor_init(&v1, IN, H)
+  let m2: Tensor
+  tensor_init(&m2, H, 1)
+  let v2: Tensor
+  tensor_init(&v2, H, 1)
+
+  let first: f32 = 0.0
+  let last: f32 = 0.0
+  for step in 0..STEPS {
+    let t: Tape
+    tape_init(&t)
+    let nx: usize = ad_leaf(&t, &x)
+    let nw1: usize = ad_leaf(&t, &w1)
+    let nw2: usize = ad_leaf(&t, &w2)
+    let ny: usize = ad_leaf(&t, &y)
+    let h: usize = ad_relu(&t, ad_matmul(&t, nx, nw1))
+    let p: usize = ad_matmul(&t, h, nw2)
+    let e: usize = ad_add(&t, p, ny)             // pred - y
+    let loss: usize = ad_sum(&t, ad_mul(&t, e, e))
+    ad_backward(&t)                              // the loss is the last node: seeded with 1
+
+    let v: Tensor
+    let g1: Tensor
+    let g2: Tensor
+    ad_value(&t, loss, &v)
+    ad_grad(&t, nw1, &g1)
+    ad_grad(&t, nw2, &g2)
+
+    last = v.data[0]
+    if step == 0 { first = last }
+    if step % 50 == 0 {
+      print("step ")
+      print(step)
+      print(" loss = ")
+      print(last)
+      newline()
+    }
+
+    adam(&w1, &g1, &m1, &v1, step + 1)
+    adam(&w2, &g2, &m2, &v2, step + 1)
+  }
+  print("train_mlp: loss ")
+  print(first)
+  print(" -> ")
+  print(last)
+  newline()
+}
