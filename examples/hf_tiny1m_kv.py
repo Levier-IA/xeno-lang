@@ -41,8 +41,10 @@ def load_assets(cache_dir: Path):
                 "max_position_embeddings": 256, "rms_norm_eps": 1e-6,
                 "rope_theta": 10000.0}
     for key, value in expected.items():
-        if cfg.get(key) != value:
-            raise ValueError(f"unexpected config {key}: {cfg.get(key)!r} != {value!r}")
+        # LlamaConfig's documented default is 10000 when rope_theta is omitted.
+        actual = cfg.get(key, 10000.0 if key == "rope_theta" else None)
+        if actual != value:
+            raise ValueError(f"unexpected config {key}: {actual!r} != {value!r}")
     state = load_file(str(weights_path))
     expected_keys = {"model.embed_tokens.weight", "model.norm.weight", "lm_head.weight"}
     for i in range(LAYERS):
