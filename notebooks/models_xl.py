@@ -231,66 +231,66 @@ fn forward(logits: f32[V], hn_out: f32[D], tok: usize[1], pos: usize[1], w: f32[
 
 ATTN_LAYER = """
   // layer {i}: attention
-  let n{i}: f32[D]
-  rmsnorm(n{i}, h, w, {R1})
-  let q{i}: f32[D]
-  let k{i}: f32[KV]
-  let v{i}: f32[KV]
-  matvec(q{i}, w, {WQ}, n{i})
-  matvec(k{i}, w, {WK}, n{i})
-  matvec(v{i}, w, {WV}, n{i})
+  let n_{i}: f32[D]
+  rmsnorm(n_{i}, h, w, {R1})
+  let q_{i}: f32[D]
+  let k_{i}: f32[KV]
+  let v_{i}: f32[KV]
+  matvec(q_{i}, w, {WQ}, n_{i})
+  matvec(k_{i}, w, {WK}, n_{i})
+  matvec(v_{i}, w, {WV}, n_{i})
 {bias}
 {qknorm}
-  for hh in 0..NH {{ rope(q{i}, pos[0], hh * HD) }}
-  for hh in 0..NKV {{ rope(k{i}, pos[0], hh * HD) }}
+  for hh in 0..NH {{ rope(q_{i}, pos[0], hh * HD) }}
+  for hh in 0..NKV {{ rope(k_{i}, pos[0], hh * HD) }}
   for d in 0..KV {{
-    kc[{i}][pos[0]][d] = k{i}[d]
-    vc[{i}][pos[0]][d] = v{i}[d]
+    kc[{i}][pos[0]][d] = k_{i}[d]
+    vc[{i}][pos[0]][d] = v_{i}[d]
   }}
-  let att{i}: f32[D]
-  attention(att{i}, q{i}, kc, vc, {i}, pos[0] + 1)
-  let o{i}: f32[D]
-  matvec(o{i}, w, {WO}, att{i})
-  for d in 0..D {{ h[d] += o{i}[d] }}
+  let att_{i}: f32[D]
+  attention(att_{i}, q_{i}, kc, vc, {i}, pos[0] + 1)
+  let o_{i}: f32[D]
+  matvec(o_{i}, w, {WO}, att_{i})
+  for d in 0..D {{ h[d] += o_{i}[d] }}
 """
 
 CONV_LAYER = """
   // layer {i}: short convolution (depthwise, causal, width CK)
-  let n{i}: f32[D]
-  rmsnorm(n{i}, h, w, {R1})
-  let bc{i}: f32[W3]
-  matvec(bc{i}, w, {WIN}, n{i})
+  let n_{i}: f32[D]
+  rmsnorm(n_{i}, h, w, {R1})
+  let bc_{i}: f32[W3]
+  matvec(bc_{i}, w, {WIN}, n_{i})
 {bin}
-  let gx{i}: f32[D]
-  for d in 0..D {{ gx{i}[d] = bc{i}[d] * bc{i}[2 * D + d] }}
+  let gx_{i}: f32[D]
+  for d in 0..D {{ gx_{i}[d] = bc_{i}[d] * bc_{i}[2 * D + d] }}
   for d in 0..D {{
     for j in 0..CK1 {{ cc[{i}][j][d] = cc[{i}][j + 1][d] }}
-    cc[{i}][CK1][d] = gx{i}[d]
+    cc[{i}][CK1][d] = gx_{i}[d]
   }}
-  let cv{i}: f32[D]
+  let cv_{i}: f32[D]
   for d in 0..D {{
     let acc: f32 = 0.0
     for j in 0..CK {{ acc += w[{WCV} + d * CK + j] * cc[{i}][j][d] }}
 {bcv}
-    cv{i}[d] = acc * bc{i}[D + d]
+    cv_{i}[d] = acc * bc_{i}[D + d]
   }}
-  let o{i}: f32[D]
-  matvec(o{i}, w, {WOUT}, cv{i})
+  let o_{i}: f32[D]
+  matvec(o_{i}, w, {WOUT}, cv_{i})
 {bout}
-  for d in 0..D {{ h[d] += o{i}[d] }}
+  for d in 0..D {{ h[d] += o_{i}[d] }}
 """
 
 MLP_LAYER = """
-  let n2{i}: f32[D]
-  rmsnorm(n2{i}, h, w, {R2})
-  let g{i}: f32[FF]
-  let u{i}: f32[FF]
-  matvec(g{i}, w, {GATE}, n2{i})
-  matvec(u{i}, w, {UP}, n2{i})
-  for f in 0..FF {{ g{i}[f] = g{i}[f] / (1.0 + exp_fast(-g{i}[f])) * u{i}[f] }}
-  let m{i}: f32[D]
-  matvec(m{i}, w, {DOWN}, g{i})
-  for d in 0..D {{ h[d] += m{i}[d] }}
+  let n2_{i}: f32[D]
+  rmsnorm(n2_{i}, h, w, {R2})
+  let g_{i}: f32[FF]
+  let u_{i}: f32[FF]
+  matvec(g_{i}, w, {GATE}, n2_{i})
+  matvec(u_{i}, w, {UP}, n2_{i})
+  for f in 0..FF {{ g_{i}[f] = g_{i}[f] / (1.0 + exp_fast(-g_{i}[f])) * u_{i}[f] }}
+  let m_{i}: f32[D]
+  matvec(m_{i}, w, {DOWN}, g_{i})
+  for d in 0..D {{ h[d] += m_{i}[d] }}
 """
 
 
@@ -303,18 +303,18 @@ def xl_source(c: Config) -> str:
         if t == "attn":
             bias = ""
             if c.bias:
-                bias = (f"  addb(q{i}, w, {li['BQ']})\n"
-                        f"  addb(k{i}, w, {li['BK']})\n"
-                        f"  addb(v{i}, w, {li['BV']})")
+                bias = (f"  addb(q_{i}, w, {li['BQ']})\n"
+                        f"  addb(k_{i}, w, {li['BK']})\n"
+                        f"  addb(v_{i}, w, {li['BV']})")
             qknorm = ""
             if c.qk_norm:
-                qknorm = (f"  for hh in 0..NH {{ rmsnorm_hd(q{i}, hh * HD, w, {li['QN']}) }}\n"
-                          f"  for hh in 0..NKV {{ rmsnorm_hd(k{i}, hh * HD, w, {li['KN']}) }}")
+                qknorm = (f"  for hh in 0..NH {{ rmsnorm_hd(q_{i}, hh * HD, w, {li['QN']}) }}\n"
+                          f"  for hh in 0..NKV {{ rmsnorm_hd(k_{i}, hh * HD, w, {li['KN']}) }}")
             parts.append(ATTN_LAYER.format(i=i, bias=bias, qknorm=qknorm, **li))
         else:
-            bin_ = f"  addb(bc{i}, w, {li['BIN']})" if c.conv_bias else ""
+            bin_ = f"  addb(bc_{i}, w, {li['BIN']})" if c.conv_bias else ""
             bcv = f"    acc += w[{li['BCV']} + d]" if c.conv_bias else ""
-            bout = f"  addb(o{i}, w, {li['BOUT']})" if c.conv_bias else ""
+            bout = f"  addb(o_{i}, w, {li['BOUT']})" if c.conv_bias else ""
             parts.append(CONV_LAYER.format(i=i, bin=bin_, bcv=bcv, bout=bout, **li))
         parts.append(MLP_LAYER.format(i=i, **li))
     return TEMPLATE.format(
@@ -711,7 +711,9 @@ def main() -> int:
               Config(name="tied-no-bias-mha", NH=4, NKV=4, HD=8, bias=False, tied=True, SMAX=16, theta=500000.0),
               Config(name="wide-gqa", D=64, NH=8, NKV=2, HD=8, FF=128, V=64, NL=1, SMAX=32),
               Config(name="lfm2-mixed", NL=4, layer_types=("conv", "attn", "conv", "attn"),
-                     conv_k=3, qk_norm=True, SMAX=16)):
+                     conv_k=3, qk_norm=True, SMAX=16),
+              # > 20 layers: the unrolled per-layer names must not collide (n_2 + n2_0 was n20)
+              Config(name="deep-24", NL=24, D=16, NH=2, NKV=1, HD=8, FF=16, V=8, SMAX=4)):
         rc |= self_test(c)
     return rc
 
