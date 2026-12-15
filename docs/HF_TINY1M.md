@@ -138,8 +138,26 @@ The context buckets expose the expected attention-length cost:
 | 192–255 | 0.281 ms | 1.007 ms |
 
 This shows XL latency increasing as the cache grows, while remaining faster
-than this particular eager PyTorch baseline. These figures are specific to
+than this particular PyTorch SDPA CPU baseline. These figures are specific to
 the hosted CI runner and should not be generalized to other CPUs or runtimes.
+
+A second run on the final merged revision
+([run 49429042150](https://github.com/bahira/xeno-lang/actions/runs/49429042150))
+again passed the same 240-token/251-position test using PyTorch SDPA:
+
+- Maximum absolute logit error: `3.051758e-05`; cosine similarity
+  `1.000000000`; all 240 greedy tokens matched.
+- XL median: `0.183 ms/token` (P95 `0.254 ms`), `5,459.5 tokens/s`.
+- PyTorch SDPA median: `1.323 ms/token` (P95 `1.430 ms`),
+  `756.0 tokens/s`.
+- Observed ratio: `7.222x`.
+- Context-bucket medians: XL `0.122 / 0.160 / 0.202 / 0.240 ms`;
+  PyTorch `1.292 / 1.305 / 1.331 / 1.351 ms` for the four buckets above.
+
+The two hosted-runner measurements (4.384x and 7.222x) vary substantially,
+especially on the PyTorch side. Treat them as CI observations, not a stable
+speedup claim. Use pinned hardware, explicit CPU affinity, warmups and more
+repetitions for a defensible performance report.
 
 Quantized formats, grouped-query attention and GPU execution remain out of
 scope.
