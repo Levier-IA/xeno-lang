@@ -335,6 +335,13 @@ Expressible today:
 
 - Flat arrays of any rank, row-major, with `a[i]`, `m[i, j]`, `t[i, j, k]`.
 - A pointer to one element: `&a[i]` (type `&f32`), usable as a base pointer.
+- A contiguous view with a static length: `x[a..b]` (constants, `0 <= a < b <= N`)
+  has type `&T[b-a]` (the rest of the dims are kept: `m[a..b]` on `f64[4][8]`
+  is `&f64[b-a][8]`). It is zero-copy - the C is `(x + a)` - usable as an
+  argument, indexable (`v[i]`), sliceable again (`x[2..8][1..3]`), and storable
+  in a `let`. Parameters may declare `&T[N]`; the restrict check compares
+  ranges, so `f(x[0..64], x[64..128])` is accepted while `f(x, x[0..64])` and
+  `f(x[0..4], x[2..6])` are rejected.
 - Prefix indexing (`m[i]` gives the row pointer) to pass a sub-array to an
   array parameter.
 - Whole arrays as arguments to array parameters, and scalar strides/extents
@@ -342,12 +349,13 @@ Expressible today:
 
 Not expressible today (a runtime helper or a plain loop works around it):
 
-- A first-class view, slice or reshape type. An array parameter has one fixed
-  compile-time shape; there is no alias with a different shape, and no
-  assignment through a strided view (only helper functions write).
+- A strided, runtime-length or reshaped view: `x[a..b]` is contiguous and its
+  bounds and length are compile-time constants. There is no alias with a
+  different shape, and no assignment through a strided view (only helper
+  functions write). The restrict check is best effort: two views bound to
+  different names are not proven to alias.
 - Pointer arithmetic (`p + 1` is a type error), and `&m[i]` on a sub-array
-  ("cannot take the address of an array"). An offset view therefore needs
-  `&a[i]` on an element or an offset parameter in the helper.
+  ("cannot take the address of an array") - use a slice instead.
 - Broadcast as a zero-stride view at the language level; only a helper's
   stride argument can express it.
 - In-place strided transforms over overlapping source and destination: the

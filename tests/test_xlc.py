@@ -904,6 +904,85 @@ int main(void) {
             run = subprocess.run([exe], capture_output=True, text=True)
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
+    def test_view_slice_end_to_end_gcc(self):
+        src = """
+fn sum4(v: &f32[4]) -> f32 {
+  let s: f32 = 0.0
+  for i in 0..4 { s += v[i] }
+  return s
+}
+fn first2(v: &f32[2]) -> f32 { return v[0] * 10.0 + v[1] }
+fn rowsum(v: &f32[2][4]) -> f32 {
+  let s: f32 = 0.0
+  for i in 0..2 { for j in 0..4 { s += v[i, j] } }
+  return s
+}
+@export
+fn g(x: f32[8]) -> f32 { return sum4(x[2..6]) + sum4(x[0..4]) }
+@export
+fn nested(x: f32[8]) -> f32 { return first2(x[3..7][1..3]) }
+@export
+fn disjoint(x: f32[8]) -> f32 { return sum4(x[0..4]) + sum4(x[4..8]) }
+@export
+fn rows(m: f32[4][4]) -> f32 { return rowsum(m[1..3]) }
+"""
+        driver = """
+#include <stdio.h>
+float xl_g(float *x);
+float xl_nested(float *x);
+float xl_disjoint(float *x);
+float xl_rows(float *m);
+int main(void) {
+    float x[8] = {1,2,3,4,5,6,7,8};
+    float m[4][4] = {{1,2,3,4},{5,6,7,8},{9,10,11,12},{13,14,15,16}};
+    int ok = xl_g(x) == 28.0f        /* (3+4+5+6) + (1+2+3+4) */
+          && xl_nested(x) == 56.0f   /* x[3..7][1..3] is x[4..6]: 5*10+6 */
+          && xl_disjoint(x) == 36.0f /* (1+2+3+4) + (5+6+7+8) */
+          && xl_rows((float *)m) == 68.0f; /* rows 1..2: 5+..+12 */
+    printf("%f %f %f %f\\n", xl_g(x), xl_nested(x), xl_disjoint(x), xl_rows((float *)m));
+    return ok ? 0 : 1;
+}
+"""
+        with tempfile.TemporaryDirectory() as d:
+            c = os.path.join(d, "k.c")
+            drv = os.path.join(d, "main.c")
+            exe = os.path.join(d, "k.exe" if os.name == "nt" else "k")
+            code, _ = compile_src(src)
+            with open(c, "w") as f:
+                f.write(code)
+            with open(drv, "w") as f:
+                f.write(driver)
+            r = subprocess.run(
+                ["gcc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+                 "-I", os.path.join(ROOT, "runtime"), c, drv, "-lm", "-o", exe],
+                capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            run = subprocess.run([exe], capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+    def test_view_slice_rules(self):
+        # out of bounds, empty, and non-constant bounds are rejected
+        for bad in ("x[6..9]", "x[3..3]", "x[i..4]"):
+            with self.assertRaises(xlc.XLError):
+                compile_src(f"""
+fn f(v: &f32[4]) -> f32 {{ return v[0] }}
+fn g(x: f32[8], i: usize) -> f32 {{ return f({bad}) }}
+""")
+        # overlapping slices (or a slice and its base) may not be passed to
+        # two restrict parameters; disjoint ones may
+        overlap = """
+fn h(a: &f32[4], b: &f32[4]) -> f32 { return a[0] + b[0] }
+fn g(x: f32[8]) -> f32 { return h(x[0..4], x%s) }
+"""
+        with self.assertRaises(xlc.XLError):
+            compile_src(overlap % "[2..6]")
+        with self.assertRaises(xlc.XLError):
+            compile_src("""
+fn h(a: f32[8], b: &f32[4]) -> f32 { return a[0] + b[0] }
+fn g(x: f32[8]) -> f32 { return h(x, x[0..4]) }
+""")
+        compile_src(overlap % "[4..8]")  # disjoint: accepted
+
 
 class TestModules(unittest.TestCase):
     """`import name` compiles a module graph into one C translation unit."""

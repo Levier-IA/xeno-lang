@@ -569,8 +569,9 @@ class CUDACodegen(ParMapper, xlc.Codegen):
 
     def param_decl(self, name: str, t: xlc.Type, restrict: bool = True) -> str:
         # nvcc compiles .cu as C++, where `restrict` is not a keyword
+        r = "__restrict__ " if restrict else ""
         if t.is_array:
-            return f"{self.ctype(t)} *{'__restrict__ ' if restrict else ''}{name}"
+            return f"{self.ctype(t)}{r}{name}" if t.ptr else f"{self.ctype(t)} *{r}{name}"
         return f"{self.ctype(t)} {name}"
 
     def generate(self) -> str:
@@ -644,6 +645,8 @@ class CUDACodegen(ParMapper, xlc.Codegen):
     def host_launcher(self, name: str, params: list, par: bool, red: bool) -> list[str]:
         """The host-side wrapper for one kernel: `int xl_launch_<name>(same args)`."""
         arrays = [(n, t) for n, t in params if t.is_array]
+        if any(t.ptr for _, t in params):
+            return [f"// xl_launch_{name}: not emitted (view or pointer parameter)"]
         if any(not t.is_array and t.base not in ("f32", "f64", "i32", "u32", "i64", "u64", "usize", "i8", "u8", "i16", "u16", "bool")
                for _, t in params):
             return [f"// xl_launch_{name}: not emitted (struct or pointer parameter)"]

@@ -261,6 +261,16 @@ class Index(Node):
 
 
 @dataclass
+class Slice(Node):
+    """`x[a..b]`: a contiguous view of an array, `&T[b-a]` (a is a constant)."""
+    base: Node
+    lo: Node
+    hi: Node
+    lo_v: Optional[int] = None  # resolved by the checker
+    hi_v: Optional[int] = None
+
+
+@dataclass
 class Field(Node):
     base: Node
     name: str
@@ -731,7 +741,13 @@ class Parser:
                     raise XLError("call target must be a name", self.peek().line, self.peek().col)
                 e = Call(e.name, args)
             elif self.eat("["):
-                idx = [self.parse_expr()]
+                first = self.parse_expr()
+                if self.eat(".."):
+                    hi = self.parse_expr()
+                    self.expect("]")
+                    e = Slice(e, first, hi)
+                    continue
+                idx = [first]
                 while self.eat(","):
                     idx.append(self.parse_expr())
                 self.expect("]")
@@ -897,6 +913,27 @@ def lvalue_key(e: Node) -> Any:
         if k is None:
             return None
         return ("field", k, e.name)
+    if isinstance(e, Slice):
+        k = lvalue_key(e.base)
+        if k is None:
+            return None
+        # conservative: two slices of the same base count as the same location
+        return ("slice", k, e.lo_v, e.hi_v)
+    return None
+
+
+def slice_span(e: Node) -> Any:
+    """(root name, lo, hi) when `e` covers a contiguous range of an array.
+
+    Two spans with the same root overlap iff their ranges do: this keeps
+    `f(x[0..64], x[64..128])` legal while `f(x, x[0..64])` stays an error."""
+    if isinstance(e, Ident) and e.ty is not None and e.ty.is_array:
+        return (e.name, 0, e.ty.dims[0])
+    if isinstance(e, Slice):
+        s = slice_span(e.base)
+        if s is None or e.lo_v is None or e.hi_v is None:
+            return None
+        return (s[0], s[1] + e.lo_v, s[1] + e.hi_v)
     return None
 
 
@@ -996,8 +1033,6 @@ class Checker:
             if v <= 0:
                 raise XLError(f"array dimension must be positive, got {v}")
             dims.append(v)
-        if tr.ptr and dims:
-            raise XLError("pointer to an array is not supported")
         return Type(tr.base, tuple(dims), tr.ptr)
 
     def check(self) -> None:
@@ -1428,6 +1463,20 @@ class Checker:
                     if v < 0 or v >= bt.dims[k]:
                         raise XLError(f"index {v} out of bounds for dimension {bt.dims[k]}")
             t = Type(bt.base, bt.dims[len(e.indices):])
+        elif isinstance(e, Slice):
+            bt = self.infer(e.base, env)
+            if not bt.is_array:
+                raise XLError(f"slice of a non-array {bt}: a slice needs a static length")
+            lo, hi = self.eval_const(e.lo), self.eval_const(e.hi)
+            for name, v in (("start", lo), ("end", hi)):
+                if not isinstance(v, int) or isinstance(v, bool):
+                    raise XLError(f"slice {name} must be a compile-time integer, got {v!r}")
+            if lo < 0 or hi > bt.dims[0] or lo >= hi:
+                raise XLError(
+                    f"slice {lo}..{hi} out of bounds for {bt} "
+                    f"(need 0 <= start < end <= {bt.dims[0]})")
+            e.lo_v, e.hi_v = lo, hi
+            t = Type(bt.base, (hi - lo,) + bt.dims[1:], True)
         else:
             raise XLError(f"unhandled expression {type(e).__name__}")
         e.ty = t
@@ -1456,8 +1505,14 @@ class Checker:
             # same memory would be undefined behaviour
             for i in range(len(arrays)):
                 for j in range(i + 1, len(arrays)):
-                    ka, kb = lvalue_key(arrays[i][1]), lvalue_key(arrays[j][1])
-                    if ka is not None and ka == kb:
+                    a, b = arrays[i][1], arrays[j][1]
+                    sa, sb = slice_span(a), slice_span(b)
+                    if sa is not None and sb is not None and sa[0] == sb[0]:
+                        aliasing = max(sa[1], sb[1]) < min(sa[2], sb[2])
+                    else:
+                        ka, kb = lvalue_key(a), lvalue_key(b)
+                        aliasing = ka is not None and ka == kb
+                    if aliasing:
                         raise XLError(
                             f"{e.name}: {arrays[i][0]} and {arrays[j][0]} are "
                             "restrict parameters but the same array is passed "
@@ -1776,8 +1831,10 @@ class Codegen:
         return not t.ptr and not t.dims and t.base in self.ck.structs
 
     def param_decl(self, name: str, t: Type, restrict: bool = True) -> str:
+        r = "restrict " if restrict else ""
         if t.is_array:
-            return f"{self.ctype(t)} *{'restrict ' if restrict else ''}{name}"
+            # a view (&T[N]) is already one pointer: `T *restrict name`
+            return f"{self.ctype(t)}{r}{name}" if t.ptr else f"{self.ctype(t)} *{r}{name}"
         return f"{self.ctype(t)} {name}"
 
     def gen_struct(self, d: StructDecl) -> list[str]:
@@ -2463,6 +2520,16 @@ class Codegen:
             if e.ty and e.ty.is_array:
                 return f"({ptr} + {off})"
             return f"({ptr})[{off}]"
+        if isinstance(e, Slice):
+            # an array parameter is `T *` in C whatever its rank, so the row
+            # stride has to be written out: (x + a * product(rest))
+            bt = e.base.ty
+            stride = 1
+            if bt is not None:
+                for d in bt.dims[1:]:
+                    stride *= d
+            off = self.expr(e.lo) if stride == 1 else f"({self.expr(e.lo)})*{stride}"
+            return f"({self.expr(e.base)} + {off})"
         raise XLError(f"codegen: unhandled expr {type(e).__name__}")
 
     def index_parts(self, e: Index) -> tuple[str, str, tuple[int, ...]]:

@@ -4,6 +4,11 @@ All notable changes to XL (Xeno-AI Language) are recorded here.
 Format: [Keep a Changelog](https://keepachangelog.com/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+- `x[a..b]`: a contiguous, zero-copy view with a static length (`&T[b-a]`, the remaining dims kept), the first slice of the view/slice work (#43). Bounds are compile-time constants and checked; a view can be an argument, indexed, sliced again and stored in a `let`. Parameters may declare `&T[N]`, and the `restrict` check now compares ranges: `f(x[0..64], x[64..128])` is accepted, `f(x, x[0..64])` and `f(x[0..4], x[2..6])` are rejected.
+
 ## [1.3.0] - 2026-12-15
 
 ### Added
