@@ -65,7 +65,24 @@ Rules:
 - P5 Measure: run the builds, aggregate, write `RESULTS_50.md`. [x]
 - P6 Optimize: only where a kernel loses; document each attempt and outcome. [~]
 
-## 5. Risks
+## 5. Rolling must-have backlog
+
+State on 2026-12-15 (each line points at its proof):
+
+| # | Item | State |
+|---|---|---|
+| 1 | Full view model: runtime length, per-dim strides, broadcast, alias safety through parameters (#43) | open; static contiguous views and restrict provenance through `let` bindings shipped |
+| 2 | CUDA cross-block reductions and WGSL host dispatch (#38) | open; acceptance requires running on a real GPU, so it cannot be closed from this machine |
+| 3 | Re-verify Qwen2.5-0.5B / SmolLM2 parity on a T4 (#36) | open; blocked, needs a T4 run |
+| 4 | P6 optimize where a kernel loses at equal flags | ongoing; settle single ratios with `--kernel` focused runs (the `top_k*` "2x loss" was noise) |
+| 5 | Compiler robustness under mutated inputs | smoke run: only `XLError` escapes |
+| 6 | `docs/API.md` vs `lib/*.xl` | audited: every function named or covered by a section note |
+| 7 | `docs/codegraph/` | regenerate after compiler changes |
+| 8 | Stale remote feature branches | delete only after approval |
+| 9 | Release/tag | the user's call |
+| 10 | CI | every workflow green on the pushed commits |
+
+## 6. Risks
 
 - "Beat C on all 50" is not guaranteed: memory-bound kernels have no headroom,
   and `c_native` often matches hand-written AVX2. We report the truth.

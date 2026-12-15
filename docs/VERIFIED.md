@@ -278,19 +278,23 @@ Prefill/decode timings are load-dependent and are not a speed claim.
   `f(v, x[4..8])` stays legal
   (`tests/test_xlc.py::TestXL::test_restrict_alias_through_view_binding`).
 
-`python tests/test_xlc.py` -> `Ran 62 tests in 96.520s` ... `OK`.
+`python tests/test_xlc.py` -> `Ran 63 tests in 94.431s` ... `OK`.
 
 - Negative result, nothing shipped: the equal-flags `top_k16_f32` / `top_k_f32`
-  "2x loss" is not stable. Across runs XL stayed at 106.7 / 114.2 us while the
-  C build moved 54.0 -> 113.6 us. A fused insert (one backward shift loop,
-  same ties) kept parity but showed no measurable win in a 3-trial run, so it
-  was reverted instead of invalidating the published report.
+  "2x loss" is not stable. A focused re-run (`--kernel ... --trials 15
+  --rounds 5`) gives XL 94.1 / 105.3 us against C 115.3 / 110.8 us - XL wins
+  1.23x / 1.05x, not 0.51x / 0.54x. The C sample moves between runs (54.0 ->
+  115.3 us) while XL stays near 100 us. A fused-insert rewrite showed no
+  measurable win and was reverted rather than invalidating the report.
+
+`python bench/fuzz_smoke.py 600` -> `600 cases, 0 non-XLError exceptions`:
+mutated programs may only fail with `XLError`, never with a Python exception.
 
 ## Verdicts
 
 | Element | Verdict |
 |---|---|
-| `tests/test_xlc.py` (62 tests) | TRUE locally (MinGW gcc, Windows) |
+| `tests/test_xlc.py` (63 tests) | TRUE locally (MinGW gcc, Windows) |
 | All 10 other `tests/*.py` suites | TRUE locally (numpy present) |
 | 73-kernel benchmark parity, smoke settings | TRUE locally (0 failures, 49 special-value kernels) |
 | 77-kernel benchmark parity, full settings (2026-12-15) | TRUE locally (0 failures, 49 special-value kernels) |

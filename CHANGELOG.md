@@ -7,6 +7,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versions follow
 ## Unreleased
 
 ### Added
+- `bench/run_bench.py --kernel NAME` (repeatable): measure only the named kernels; same builds and report, so a single ratio can be re-measured without a 10-minute full run.
+- `bench/fuzz_smoke.py`: mutation fuzz smoke for the compiler - it may only ever raise `XLError`. 600 mutated programs, 0 crashes.
 - `x[a..b]`: a contiguous, zero-copy view with a static length (`&T[b-a]`, the remaining dims kept), the first slice of the view/slice work (#43). Bounds are compile-time constants and checked; a view can be an argument, indexed, sliced again and stored in a `let`. Parameters may declare `&T[N]`, and the `restrict` check now compares ranges: `f(x[0..64], x[64..128])` is accepted, `f(x, x[0..64])` and `f(x[0..4], x[2..6])` are rejected.
 - `moe_packed_f32` benchmark kernel: packed 3D expert MoE (SwiGLU per expert over `[E][F][D]` weights, weighted scatter back), ported from the routed-MoE kernel of Miyamoto-Renya/Why with an independent direct C reference.
 - `fp8_quant_f32` / `fp8_dequant_f32` benchmark kernels: FP8 E4M3 activation compression with one exact power-of-two scale per buffer, plus exhaustive nearest-code C references.
@@ -18,9 +20,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versions follow
 - The `restrict` alias check treated a let-bound view as a fresh array; it now follows the view back to its base (and through nested bindings), so `f(v, x)` is rejected while `f(v, x[4..8])` stays legal.
 - README still announced v1.2.0 while the CLI, the changelog and the release commit are v1.3.0; its dashboard, showcase table and charts now come from the 77-kernel run (`docs/RESULTS_50.md`).
 - `examples/hf_tiny1m_kv.py` crashed on Windows when the temporary directory tried to delete the loaded shared library; cleanup errors are now ignored (the library is reloaded from a fresh directory on every run).
+- `docs/codegraph/` was stale (201 definitions in 10 files, now 235 in 12); regenerated with `docs/codegraph/build_graph.py`.
 
 ### Changed
-- Docs refreshed to the current state: `PLAN.md` (77 kernels, real phase statuses, 15 trials), `INFERENCE.md` (the tiny-GPT prefill is one pass through `forward`), `examples/README.md` (the Tiny1M Llama examples and their HF harnesses), `LANGUAGE.md` (restrict provenance through let-bound views).
+- Docs refreshed to the current state: `PLAN.md` (77 kernels, real phase statuses, 15 trials, rolling must-have backlog), `INFERENCE.md` (the tiny-GPT prefill is one pass through `forward`), `examples/README.md` (the Tiny1M Llama examples and their HF harnesses), `LANGUAGE.md` (restrict provenance through let-bound views), `API.md` (every lib function named or covered by a section note).
+- The benchmark report header says its file name is historical: the suite has grown past 50 kernels.
 
 ## [1.3.0] - 2026-12-15
 

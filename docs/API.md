@@ -10,6 +10,7 @@ one-line summaries below the signature; read the source for the exact bounds.
 | Function | Semantics |
 |---|---|
 | `bf16_pack(out: u16[N], x: f32[N]) -> void` | f32 -> bf16, round-to-nearest-even, NaN quieted, sign kept |
+| `bf16_rne(x: f32) -> u32` | the scalar core of the above: bf16 bits of one f32 |
 | `bf16_unpack(out: f32[N], q: u16[N]) -> void` | bf16 -> f32 (`bits << 16`); 16 bits/weight, lossless for bf16 |
 | `xeno_pack(enc: u8[ENC_N], x: f32[N]) -> void` | 9 bits/weight block format: per block of 8, one bf16 exponent + 1 byte/weight (`sign | 3-bit delta | 4-bit mantissa`) |
 | `xeno_unpack(out: f32[N], enc: u8[ENC_N]) -> void` | inverse of `xeno_pack`; error bounded by one ulp of the block max |
@@ -35,7 +36,9 @@ is lossy; `bf16_*` is the exact path. Python binding: `lib/xenopy.py`
 
 Shapes are compile-time constants at the top of the file (`D`, `ROWS`,
 `PAGES`, `K`); the Python binding `lib/xpv4py.py` substitutes them and caches
-the compiled shared library on disk.
+the compiled shared library on disk. Internal: `topk_insert` (descending
+top-K, same ties as the C reference), `page_bounds` (per-page AABB) and
+`page_ub` (the f64 Hölder upper bound).
 
 ## `lib/tensor.xl` - tensor ops
 
@@ -52,6 +55,7 @@ the compiled shared library on disk.
 The shape-generic core (`fn tadd<S: usize>`, `tadd_row<M, N>`, `tmatmul<M, K, N>`, ...)
 monomorphizes per shape; the `@export` wrappers at the bottom (`add8`, `sum32`,
 `matmul` with `[3][5] = [3][4] x [4][5]`, ...) are the fixed-shape entry points.
+Internal: `tensor_same(a, b)` is the shape-equality test every checked op uses.
 
 ## `lib/autodiff.xl` - reverse-mode AD
 
@@ -69,6 +73,8 @@ Tape of fixed capacity `ADCAP = 64` nodes. Ops: `OP_LEAF`, `OP_ADD`, `OP_MUL`,
 | `ad_grad(t, i, out: &Tensor) -> bool` | copy the gradient of node `i` |
 
 A push that does not fit returns `ADNONE` (`4294967295`), never a valid index.
+Internally `tape_push` appends a node and `ad_backward_node` propagates one
+node's adjoint during the sweep; `ad_backward` walks the tape with it.
 
 ## `lib/spear.xl` - SuperSpear primitives (shape-generic)
 
@@ -89,9 +95,10 @@ A push that does not fit returns `ADNONE` (`4294967295`), never a valid index.
 
 ## Caveats
 
-- Extracted from the `fn` lines on 2026-12-14; the one-line semantics are a
-  reading of each source file, not a test per function (the tests in
-  `tests/` cover the exported ones).
+- Extracted from the `fn` lines on 2026-12-14, re-audited against `lib/*.xl` on
+  2026-12-15 (every function is named or covered by a section note); the
+  one-line semantics are a reading of each source file, not a test per function
+  (the tests in `tests/` cover the exported ones).
 - `lib/xpv4.xl` and `lib/xeno.xl` have fixed compile-time shapes: changing
   `D`/`ROWS`/`K`/`N` means editing the constants (the Python bindings do it
   programmatically).

@@ -933,6 +933,13 @@ int main(void) {
             run = subprocess.run([exe], capture_output=True, text=True)
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
+    def test_view_slice_bounds(self):
+        # empty, inverted and out-of-range slices are rejected at compile time
+        for a, b in ((4, 4), (5, 2), (0, 9), (8, 8), (9, 9)):
+            with self.assertRaises(xlc.XLError):
+                compile_src(f"fn f(x: f32[8]) {{ let v: &f32[1] = x[{a}..{b}] }}")
+        compile_src("fn f(x: f32[8]) { let v: &f32[1] = x[7..8] }")
+
     def test_view_slice_end_to_end_gcc(self):
         src = """
 fn sum4(v: &f32[4]) -> f32 {
