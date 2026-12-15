@@ -268,5 +268,120 @@ int main(void) {
         self.assertIn("no arguments", cm.exception.msg)
 
 
+@unittest.skipUnless(GCC, "gcc is required for the end-to-end cases")
+class TestU8LutAndSelection(unittest.TestCase):
+    """Pure u8->f32 LUT hoisting, running argmax SIMD guard, and guarded-call scan."""
+    SRC = """
+fn lut_decode(c: u8) -> f32 {
+  let s: f32 = (c & 128) != 0 ? -1.0 : 1.0
+  let v: f32 = f32(c & 127) * 0.25 + 0.125
+  return s * v
+}
+
+@export
+fn decode_small(out: f32[64], q: u8[64], scale: f32) -> void {
+  for i in 0..64 { out[i] = lut_decode(q[i]) * scale }
+}
+
+@export
+fn decode_large(out: f32[1029], q: u8[1029], scale: f32) -> void {
+  for i in 0..1029 { out[i] = lut_decode(q[i]) * scale }
+}
+
+@export
+fn argmax_abs(in: f32[107]) -> usize {
+  let bi: usize = 0
+  let bv: f32 = 0.0
+  for i in 0..107 {
+    let a: f32 = fabs(in[i])
+    if a > bv {
+      bv = a
+      bi = i
+    }
+  }
+  return bi
+}
+
+fn top4_insert(bv: f32[4], bi: i32[4], v: f32, ix: i32) -> void {
+  if !(v > bv[3]) { return }
+  let pos: usize = 0
+  while pos < 4 && bv[pos] >= v { pos += 1 }
+  for jj in 0..(3 - pos) {
+    let j: usize = 3 - jj
+    bv[j] = bv[j - 1]
+    bi[j] = bi[j - 1]
+  }
+  bv[pos] = v
+  bi[pos] = ix
+}
+
+@export
+fn top4_scan(idx: i32[4], val: f32[4], in: f32[105]) -> void {
+  for j in 0..4 {
+    val[j] = -3.4028235e38
+    idx[j] = 0
+  }
+  for i in 0..105 { top4_insert(val, idx, in[i], i32(i)) }
+}
+"""
+    DRIVER = """
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
+#include "xl_runtime.h"
+void xl_decode_small(float *out, uint8_t *q, float scale);
+void xl_decode_large(float *out, uint8_t *q, float scale);
+size_t xl_argmax_abs(float *in);
+void xl_top4_scan(int32_t *idx, float *val, float *in);
+
+static float ref_lut(uint8_t c) {
+    float s = (c & 128) ? -1.0f : 1.0f;
+    return s * ((float)(c & 127) * 0.25f + 0.125f);
+}
+int main(void) {
+    uint8_t q_s[64], q_l[1029];
+    float o_s[64], o_l[1029];
+    for (int i = 0; i < 64; i++) q_s[i] = (uint8_t)((i * 37) & 255);
+    for (int i = 0; i < 1029; i++) q_l[i] = (uint8_t)((i * 73 + 5) & 255);
+    xl_decode_small(o_s, q_s, 2.5f);
+    xl_decode_large(o_l, q_l, 2.5f);
+    int bad = 0;
+    for (int i = 0; i < 64; i++) if (o_s[i] != ref_lut(q_s[i]) * 2.5f) bad++;
+    for (int i = 0; i < 1029; i++) if (o_l[i] != ref_lut(q_l[i]) * 2.5f) bad++;
+
+    float a[107];
+    for (int i = 0; i < 107; i++) a[i] = (float)((i * 19) % 23) - 10.0f;
+    a[13] = -50.0f;
+    a[77] = 50.0f;   /* tie with index 13: strict > keeps lower index 13 */
+    a[45] = NAN;     /* NaN must never hijack max */
+    size_t best = xl_argmax_abs(a);
+
+    float in[105];
+    int32_t idx[4];
+    float val[4];
+    for (int i = 0; i < 105; i++) in[i] = (float)((i * 29) % 31) * 0.5f;
+    in[2] = 99.0f; in[65] = 99.0f; in[104] = 88.0f; in[40] = NAN;
+    xl_top4_scan(idx, val, in);
+    printf("bad=%d best=%zu top=%d,%g,%d,%g,%d,%g,%d,%g\\n",
+           bad, best, idx[0], val[0], idx[1], val[1], idx[2], val[2], idx[3], val[3]);
+    return 0;
+}
+"""
+
+    def test_emits_lut_argmax_and_guarded_call(self):
+        code, _ = compile_src(self.SRC)
+        self.assertIn("_lut_lut_decode", code)
+        self.assertIn("_CMP_GT_OQ", code)
+        self.assertIn("vcgtq_f32", code)
+
+    def test_avx2_and_scalar_exact_parity(self):
+        code, _ = compile_src(self.SRC)
+        with tempfile.TemporaryDirectory() as d:
+            out_avx = build(code, self.DRIVER, ["-O3", "-mavx2", "-mfma"], d)
+            out_sc = build(code, self.DRIVER, ["-O2"], d)
+        self.assertEqual(out_avx, out_sc)
+        self.assertEqual(out_avx.strip(), "bad=0 best=13 top=2,99,65,99,104,88,16,15")
+
+
 if __name__ == "__main__":
     unittest.main()
