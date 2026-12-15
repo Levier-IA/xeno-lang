@@ -92,6 +92,29 @@ This is an initial measurement from one hosted CI environment, not a
 portable performance guarantee. Re-run the benchmark on target hardware
 before making deployment decisions.
 
+### Long-generation stress result
+
+The expanded 192-token test passed on 2026-12-15
+([run 49428279339](https://github.com/bahira/xeno-lang/actions/runs/49428279339)).
+It generated 192 consecutive tokens after the 11-token prompt, exercising
+203 positions of the 256-token context, and compared every next-token logit
+vector and greedy token against PyTorch.
+
+- Maximum absolute logit error over the full generation: `2.479553e-05`.
+- Cosine similarity on the prompt's final-position logits: `0.999999940`.
+- Greedy next-token agreement: all 192 generated tokens.
+- XL median decode: `0.128 ms/token` (P95 `0.172 ms`), or
+  `7,819.7 tokens/s`.
+- PyTorch median decode: `1.000 ms/token` (P95 `1.060 ms`), or
+  `999.6 tokens/s`.
+- Observed decode ratio: `7.823x` on this hosted runner.
+- Measured sample: 573 decode steps per implementation across 3 repeats.
+
+The result supports numerical stability over a much longer autoregressive
+run. It remains a single batch-size-1 CPU comparison against Transformers
+eager mode; it is not a comparison against optimized PyTorch backends,
+quantized runtimes, or GPU inference.
+
 Quantized formats, grouped-query attention and GPU execution remain out of
 scope.
 
