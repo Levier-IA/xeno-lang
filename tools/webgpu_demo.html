@@ -1,23 +1,168 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>XL WebGPU demo</title></head>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>XL · WebGPU demo</title>
+<style>
+:root {
+  --bg: #070b12; --panel: #0e1522; --panel-2: #0a111d; --line: #1c2940;
+  --txt: #dbe6f5; --dim: #8296b1; --accent: #7dd3fc; --ok: #34d399; --bad: #f87171; --warn: #fbbf24;
+  --mono: ui-monospace, "Cascadia Code", Consolas, "Courier New", monospace;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; min-height: 100vh; color: var(--txt);
+  font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
+  background:
+    radial-gradient(1100px 520px at 12% -10%, #12233d 0%, transparent 60%),
+    radial-gradient(900px 480px at 100% 0%, #1a1430 0%, transparent 55%),
+    var(--bg);
+}
+code, pre { font-family: var(--mono); }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 0 28px; }
+header { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; padding: 34px 0 22px; flex-wrap: wrap; }
+.brand { display: flex; gap: 16px; align-items: center; }
+.logo { width: 46px; height: 46px; border-radius: 12px; display: grid; place-items: center; font-weight: 800; letter-spacing: .5px; color: #06121f; background: linear-gradient(135deg, #7dd3fc, #34d399); font-family: var(--mono); flex: none; }
+h1 { font-size: 22px; margin: 0; letter-spacing: .2px; }
+.sub { margin: 4px 0 0; color: var(--dim); max-width: 760px; font-size: 14px; }
+.sub code { color: var(--accent); }
+.status { display: flex; align-items: center; gap: 9px; padding: 9px 16px; border-radius: 999px; font-weight: 700; font-size: 12px; letter-spacing: .8px; text-transform: uppercase; border: 1px solid var(--line); background: var(--panel); font-family: var(--mono); }
+.status i { width: 9px; height: 9px; border-radius: 50%; background: var(--warn); }
+.status.running i { animation: pulse 1.1s ease-in-out infinite; }
+.status.ok { color: var(--ok); border-color: rgba(52,211,153,.35); }
+.status.ok i { background: var(--ok); }
+.status.bad { color: var(--bad); border-color: rgba(248,113,113,.35); }
+.status.bad i { background: var(--bad); }
+@keyframes pulse { 50% { opacity: .25; } }
+.pipe { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 26px; color: var(--dim); font-size: 12.5px; }
+.chip { border: 1px solid var(--line); background: var(--panel-2); border-radius: 8px; padding: 5px 10px; font-family: var(--mono); color: var(--txt); }
+.arrow { color: #3b4a63; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 18px; margin-bottom: 18px; }
+.card, .panel { background: linear-gradient(180deg, rgba(255,255,255,.02), transparent 40%), var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; }
+.chead { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+h2 { font-size: 15px; margin: 0; font-family: var(--mono); letter-spacing: .3px; }
+.cdesc { color: var(--dim); font-size: 13.5px; margin: 8px 0 14px; }
+.cdesc code { color: var(--accent); }
+.pill { font-size: 11px; font-weight: 700; letter-spacing: .8px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--dim); font-family: var(--mono); }
+.pill.ok { color: var(--ok); border-color: rgba(52,211,153,.4); background: rgba(52,211,153,.08); }
+.pill.bad { color: var(--bad); border-color: rgba(248,113,113,.4); background: rgba(248,113,113,.08); }
+.meta { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12.5px; color: var(--dim); margin-bottom: 14px; font-family: var(--mono); }
+.meta b { color: var(--txt); font-weight: 600; }
+.values { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.vrow { display: grid; grid-template-columns: 84px 1fr 1fr 28px; gap: 10px; padding: 7px 12px; font-family: var(--mono); font-size: 12.5px; align-items: center; }
+.vrow + .vrow { border-top: 1px solid var(--line); }
+.vi { color: var(--dim); }
+.vg { color: var(--accent); }
+.vr { color: var(--dim); }
+.vok { text-align: right; }
+.vok.ok { color: var(--ok); } .vok.bad { color: var(--bad); }
+canvas.spark { width: 100%; height: auto; display: block; margin-top: 14px; border: 1px solid var(--line); border-radius: 10px; background: #0a111d; }
+.legend { display: flex; gap: 16px; margin-top: 8px; font-family: var(--mono); font-size: 11.5px; color: var(--dim); }
+.legend i { display: inline-block; width: 10px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+.panel { margin-bottom: 18px; }
+.panel h2 { margin-bottom: 12px; }
+.kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 6px 24px; }
+.kvrow { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px dashed var(--line); padding: 5px 0; font-size: 12.5px; font-family: var(--mono); }
+.kvrow span { color: var(--dim); }
+.kvrow b { font-weight: 600; color: var(--txt); text-align: right; }
+details.code { background: var(--panel-2); border: 1px solid var(--line); border-radius: 14px; margin-bottom: 18px; overflow: hidden; }
+details.code summary { cursor: pointer; display: flex; justify-content: space-between; gap: 12px; padding: 13px 18px; font-weight: 600; font-size: 13.5px; user-select: none; }
+details.code summary .hint { color: var(--dim); font-weight: 400; font-family: var(--mono); font-size: 11.5px; }
+details.code[open] summary { border-bottom: 1px solid var(--line); }
+.srcwrap { max-height: 380px; overflow: auto; padding: 10px 0; font-family: var(--mono); font-size: 12.5px; line-height: 1.6; }
+.sline { display: flex; }
+.snum { flex: none; width: 46px; text-align: right; padding-right: 14px; color: #3d4d66; user-select: none; }
+.scode { white-space: pre; }
+.k { color: #c084fc; } .t { color: #7dd3fc; } .f { color: #fbbf24; } .n { color: #34d399; } .c { color: #5b6b84; font-style: italic; } .a { color: #f472b6; }
+#runlog { list-style: none; margin: 0; padding: 0; font-family: var(--mono); font-size: 12.5px; color: var(--dim); }
+#runlog li { padding: 3px 0 3px 18px; position: relative; }
+#runlog li::before { content: "·"; position: absolute; left: 4px; color: #3d4d66; }
+#runlog li.bad { color: var(--bad); }
+#runlog li.ok { color: var(--ok); }
+footer { color: #4d5d76; font-size: 12px; font-family: var(--mono); padding: 10px 0 40px; }
+</style>
+</head>
 <body>
-<pre id="log"></pre>
-<script>
-// Minimal WebGPU host for WGSL emitted by xlc_gpu.py --target wgsl.
-// Serve/open this file in a WebGPU-capable browser (Chrome/Edge 113+).
-// The shader below is generated, not hand-written:
-//
-//   XL source (tools regenerates it with `python xlc_gpu.py src.xl --target wgsl -o demo.wgsl`):
-//
-//     @export fn vadd(out: f32[256], a: f32[256], b: f32[256]) { for i in 0..256 { out[i] = a[i] + b[i] } }
-//     @export fn vscale(out: f32[256], x: f32[256]) {
-//       let m: f32 = 0.0
-//       for i in 0..256 { if x[i] > m { m = x[i] } }
-//       let inv: f32 = m > 0.0 ? 1.0 / m : 0.0
-//       for i in 0..256 { out[i] = x[i] * inv }
-//     }
+<div class="wrap">
 
+  <header>
+    <div class="brand">
+      <div class="logo">XL</div>
+      <div>
+        <h1>XL &rarr; WGSL &rarr; WebGPU</h1>
+        <p class="sub">The same XL kernel source compiled to WGSL by <code>xlc_gpu.py</code>, dispatched on a real WebGPU device, read back, and checked against the CPU reference.</p>
+      </div>
+    </div>
+    <div class="status running" id="status"><i></i><span>running</span></div>
+  </header>
+
+  <div class="pipe">
+    <span class="chip">XL source</span><span class="arrow">&rarr;</span>
+    <span class="chip">xlc_gpu</span><span class="arrow">&rarr;</span>
+    <span class="chip">WGSL module</span><span class="arrow">&rarr;</span>
+    <span class="chip">WebGPU device</span><span class="arrow">&rarr;</span>
+    <span class="chip">dispatch</span><span class="arrow">&rarr;</span>
+    <span class="chip">readback</span><span class="arrow">&rarr;</span>
+    <span class="chip">CPU reference check</span>
+  </div>
+
+  <div class="grid">
+    <article class="card">
+      <div class="chead"><h2>vadd</h2><span class="pill" id="vadd-status">waiting</span></div>
+      <p class="cdesc">Elementwise add over <code>f32[256]</code>. The WGSL loop is grid-stride, so any workgroup count is correct; this demo dispatches 4 workgroups of 64.</p>
+      <div class="meta">
+        <span>dispatch <b id="vadd-groups">4 &times; 64</b></span>
+        <span>max rel err <b id="vadd-err">&ndash;</b></span>
+        <span>tol <b>exact</b></span>
+      </div>
+      <div class="values" id="vadd-values"></div>
+      <canvas class="spark" id="vadd-spark" width="900" height="128"></canvas>
+      <div class="legend"><span><i style="background:#7dd3fc"></i>GPU output</span><span><i style="background:#f472b6"></i>CPU reference</span></div>
+    </article>
+
+    <article class="card">
+      <div class="chead"><h2>vscale</h2><span class="pill" id="vscale-status">waiting</span></div>
+      <p class="cdesc">Max reduction, then normalize by it. The reduction is a workgroup tree with barriers, so the dispatch is exactly one workgroup of 64.</p>
+      <div class="meta">
+        <span>dispatch <b id="vscale-groups">1 &times; 64</b></span>
+        <span>max rel err <b id="vscale-err">&ndash;</b></span>
+        <span>tol <b>1e-6</b></span>
+      </div>
+      <div class="values" id="vscale-values"></div>
+      <canvas class="spark" id="vscale-spark" width="900" height="128"></canvas>
+      <div class="legend"><span><i style="background:#7dd3fc"></i>GPU output</span><span><i style="background:#f472b6"></i>CPU reference</span></div>
+    </article>
+  </div>
+
+  <section class="panel">
+    <h2>Device</h2>
+    <div class="kv" id="device-info"><div class="kvrow"><span>adapter</span><b>requesting&hellip;</b></div></div>
+  </section>
+
+  <details class="code" open>
+    <summary><span>Generated WGSL</span><span class="hint">python xlc_gpu.py tools/webgpu_demo.xl --target wgsl</span></summary>
+    <div class="srcwrap" id="wgsl-view"></div>
+  </details>
+
+  <details class="code" open>
+    <summary><span>XL source</span><span class="hint">tools/webgpu_demo.xl</span></summary>
+    <div class="srcwrap" id="xl-view"></div>
+  </details>
+
+  <section class="panel">
+    <h2>Run log</h2>
+    <ol id="runlog"></ol>
+  </section>
+
+  <footer>Self-contained page - no network, no dependencies. Open it in any WebGPU browser (Chrome / Edge 113+). At 256 elements a GPU dispatch is overhead-bound (~23 us of fixed latency measured here), so timing lives in <code>tools/webgpu_bench.html</code> instead.</footer>
+</div>
+
+<script>
+// WebGPU host for WGSL emitted by xlc_gpu.py --target wgsl.
+// The WGSL below is generated, not hand-written:
+//   python xlc_gpu.py tools/webgpu_demo.xl --target wgsl
 const WGSL = `
 fn xl_silu(x: f32) -> f32 { return x / (1.0 + exp(-clamp(x, -87.0, 88.0))); }
 fn xl_gelu(x: f32) -> f32 { let u = 0.7978845608 * (x + 0.044715 * x * x * x); return 0.5 * x * (1.0 + tanh(clamp(u, -15.0, 15.0))); }
@@ -68,21 +213,142 @@ fn xl_vscale(@builtin(global_invocation_id) _gid: vec3<u32>, @builtin(local_invo
 }
 `;
 
-const N = 256;
-const logEl = document.getElementById("log");
-const log = (s) => { logEl.textContent += s + "\n"; };
-const fail = (s) => { log("FAIL " + s); document.title = "FAIL"; };
+const XL = `// Source of tools/webgpu_demo.html. Regenerate its embedded WGSL with:
+//   python xlc_gpu.py tools/webgpu_demo.xl --target wgsl -o demo.wgsl
+// vadd maps to a grid-stride loop (any workgroup count); vscale has a max
+// reduction, so its dispatch is exactly one workgroup.
+@export
+fn vadd(out: f32[256], a: f32[256], b: f32[256]) -> void {
+  for i in 0..256 { out[i] = a[i] + b[i] }
+}
 
+@export
+fn vscale(out: f32[256], x: f32[256]) -> void {
+  let m: f32 = 0.0
+  for i in 0..256 { if x[i] > m { m = x[i] } }
+  let inv: f32 = m > 0.0 ? 1.0 / m : 0.0
+  for i in 0..256 { out[i] = x[i] * inv }
+}`;
+
+const N = 256;
+const $ = (id) => document.getElementById(id);
+const escapeHtml = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const fmt = (v) => (v !== 0 && (Math.abs(v) >= 1e4 || Math.abs(v) < 1e-3)) ? v.toExponential(3) : v.toFixed(4);
+
+// --- source highlighting ---------------------------------------------------
+const KW = new Set(["fn", "let", "var", "for", "if", "else", "return", "in", "select", "const", "true", "false", "loop", "break", "continue", "while"]);
+const TY = new Set(["f32", "u32", "i32", "usize", "vec2", "vec3", "vec4", "array", "mat2x2", "mat4x4", "bool", "ptr", "void"]);
+const BI = new Set(["max", "min", "exp", "tanh", "clamp", "log", "sqrt", "abs", "pow", "select", "workgroupBarrier", "storageBarrier", "dot", "mix", "floor", "ceil", "sin", "cos"]);
+const TOKEN = /(\/\/[^\n]*)|(@[A-Za-z_]+(?:\([^)]*\))?)|(\b\d+(?:\.\d*)?(?:[uf])?\b)|([A-Za-z_]\w*)|([^\s\w]+)|(\s+)/g;
+function highlight(line) {
+  let out = "", m;
+  TOKEN.lastIndex = 0;
+  while ((m = TOKEN.exec(line))) {
+    const tok = m[0];
+    const cls = m[1] ? "c" : m[2] ? "a" : m[3] ? "n"
+      : m[4] ? (KW.has(tok) ? "k" : TY.has(tok) ? "t" : BI.has(tok) ? "f" : "")
+      : "";
+    out += cls ? `<span class="${cls}">${escapeHtml(tok)}</span>` : escapeHtml(tok);
+  }
+  return out;
+}
+function renderSource(el, src) {
+  el.innerHTML = src.replace(/\n$/, "").split("\n").map((line, i) =>
+    `<div class="sline"><span class="snum">${i + 1}</span><span class="scode">${highlight(line) || " "}</span></div>`).join("");
+}
+
+// --- page state ------------------------------------------------------------
+let failed = false;
+function setStatus(text, cls) {
+  const el = $("status");
+  el.className = "status " + cls;
+  el.querySelector("span").textContent = text;
+  document.title = "XL WebGPU · " + text;
+}
+function logLine(html, cls = "") {
+  $("runlog").insertAdjacentHTML("beforeend", `<li class="${cls}">${html}</li>`);
+}
+function fail(msg) {
+  failed = true;
+  setStatus("FAIL", "bad");
+  logLine(escapeHtml(msg), "bad");
+}
+function setPill(k, ok) {
+  const el = $(k + "-status");
+  el.className = "pill " + (ok ? "ok" : "bad");
+  el.textContent = ok ? "PASS" : "FAIL";
+}
+function setValues(k, got, want, tol) {
+  const idxs = [0, 1, N - 1];
+  $(k + "-values").innerHTML = idxs.map((i) => {
+    const d = Math.abs(got[i] - want[i]);
+    const ok = d <= tol * Math.max(1, Math.abs(want[i]));
+    return `<div class="vrow"><span class="vi">out[${i}]</span><span class="vg">${fmt(got[i])}</span>` +
+      `<span class="vr">ref ${fmt(want[i])}</span><span class="vok ${ok ? "ok" : "bad"}">${ok ? "&#10003;" : "&#10007;"}</span></div>`;
+  }).join("");
+  let maxRel = 0;
+  for (let i = 0; i < N; i++) {
+    const d = Math.abs(got[i] - want[i]);
+    maxRel = Math.max(maxRel, want[i] === 0 ? d : d / Math.abs(want[i]));
+  }
+  $(k + "-err").textContent = maxRel === 0 ? "0" : maxRel.toExponential(2);
+  spark(k, got, want);
+}
+function spark(k, got, want) {
+  const cv = $(k + "-spark");
+  const ctx = cv.getContext("2d");
+  const w = cv.width, h = cv.height, pad = 6;
+  const lo = Math.min(...want), hi = Math.max(...want), span = hi - lo || 1;
+  const y = (v) => h - pad - (v - lo) / span * (h - 2 * pad);
+  ctx.clearRect(0, 0, w, h);
+  const bw = w / got.length;
+  ctx.fillStyle = "rgba(125, 211, 252, .55)";
+  for (let i = 0; i < got.length; i++) {
+    const yy = y(got[i]);
+    ctx.fillRect(i * bw, yy, Math.max(1, bw - 0.5), h - pad - yy);
+  }
+  ctx.strokeStyle = "#f472b6";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  want.forEach((v, i) => { const xx = i * bw + bw / 2; if (i) ctx.lineTo(xx, y(v)); else ctx.moveTo(xx, y(v)); });
+  ctx.stroke();
+}
+function deviceInfo(adapter, device) {
+  const i = adapter.info || {};
+  const name = [i.vendor, i.architecture, i.device, i.description].filter(Boolean).join(" · ") || "unknown";
+  const rows = [
+    ["adapter", name],
+    ["workgroup size", "64 x 1 x 1"],
+    ["max storage binding", (device.limits.maxStorageBufferBindingSize / 1048576) + " MiB"],
+    ["max buffer", (device.limits.maxBufferSize / 1048576) + " MiB"],
+    ["max workgroups / dim", device.limits.maxComputeWorkgroupsPerDimension],
+  ];
+  $("device-info").innerHTML = rows.map(([k, v]) =>
+    `<div class="kvrow"><span>${k}</span><b>${escapeHtml(String(v))}</b></div>`).join("");
+}
+
+// --- WebGPU plumbing -------------------------------------------------------
 async function main() {
-  if (!navigator.gpu) { fail("navigator.gpu is missing (no WebGPU)"); return; }
+  renderSource($("wgsl-view"), WGSL);
+  renderSource($("xl-view"), XL);
+  logLine("page loaded: WGSL and XL source rendered");
+  setStatus("running", "running");
+
+  if (!navigator.gpu) { fail("navigator.gpu is missing (no WebGPU in this browser)"); return; }
   const adapter = await navigator.gpu.requestAdapter();
-  if (!adapter) { fail("no adapter"); return; }
+  if (!adapter) { fail("no GPU adapter"); return; }
   const device = await adapter.requestDevice();
   device.addEventListener("uncapturederror", (e) => fail("GPU error: " + e.error.message));
+  deviceInfo(adapter, device);
+  logLine("WebGPU device acquired");
+
   const module = device.createShaderModule({ code: WGSL });
   const info = await module.getCompilationInfo();
-  for (const m of info.messages) log(`wgsl ${m.type}: ${m.lineNum}:${m.linePos} ${m.message}`);
-  if (info.messages.some((m) => m.type === "error")) { fail("shader does not compile"); return; }
+  for (const m of info.messages) {
+    logLine("wgsl " + m.type + " " + m.lineNum + ":" + m.linePos + " - " + escapeHtml(m.message), m.type === "error" ? "bad" : "");
+  }
+  if (info.messages.some((m) => m.type === "error")) { fail("the shader does not compile"); return; }
+  logLine("shader module compiled");
 
   const S = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST;
   const R = GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST;
@@ -102,48 +368,62 @@ async function main() {
     return out;
   };
   const pipeline = (entry) => device.createComputePipeline({ layout: "auto", compute: { module, entryPoint: entry } });
-  const run = (pipe, bufs, groups) => {
-    const bg = device.createBindGroup({
-      layout: pipe.getBindGroupLayout(0),
-      entries: bufs.map((b, i) => ({ binding: i, resource: { buffer: b } })),
-    });
+  const bindGroup = (pipe, bufs) => device.createBindGroup({
+    layout: pipe.getBindGroupLayout(0),
+    entries: bufs.map((b, i) => ({ binding: i, resource: { buffer: b } })),
+  });
+  const encode = (pipe, bg, groups) => {
     const enc = device.createCommandEncoder();
     const pass = enc.beginComputePass();
     pass.setPipeline(pipe);
     pass.setBindGroup(0, bg);
     pass.dispatchWorkgroups(...groups);
     pass.end();
-    device.queue.submit([enc.finish()]);
+    return enc.finish();
   };
+  const run = (pipe, bg, groups) => device.queue.submit([encode(pipe, bg, groups)]);
   const same = (a, b, tol) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) <= tol * Math.max(1, Math.abs(b[i])));
 
   // 1. elementwise: 4 workgroups of 64 cover 256 elements
-  {
-    const a = Float32Array.from({ length: N }, (_, i) => i * 0.5);
-    const b = Float32Array.from({ length: N }, (_, i) => 1 - i * 0.25);
-    const out = device.createBuffer({ size: N * 4, usage: S });
-    const pipe = pipeline("xl_vadd");
-    run(pipe, [out, dataBuf(a), dataBuf(b)], [4]);
-    const got = await readBack(out, N);
-    const want = a.map((v, i) => v + b[i]);
-    if (same(got, want, 0)) log(`PASS vadd (elementwise, 4 workgroups): out[0]=${got[0]} out[255]=${got[255]}`);
-    else fail(`vadd: out[0]=${got[0]} want ${want[0]}, out[255]=${got[255]} want ${want[255]}`);
-  }
+  const a = Float32Array.from({ length: N }, (_, i) => i * 0.5);
+  const b = Float32Array.from({ length: N }, (_, i) => 1 - i * 0.25);
+  const vaddOut = device.createBuffer({ size: N * 4, usage: S });
+  const vaddPipe = pipeline("xl_vadd");
+  const vaddBufs = [vaddOut, dataBuf(a), dataBuf(b)];
+  const vaddBg = bindGroup(vaddPipe, vaddBufs);
+  run(vaddPipe, vaddBg, [4]);
+  const gotAdd = await readBack(vaddOut, N);
+  const wantAdd = a.map((v, i) => v + b[i]);
+  const okAdd = same(gotAdd, wantAdd, 0);
+  setPill("vadd", okAdd);
+  setValues("vadd", gotAdd, wantAdd, 0);
+  logLine(okAdd ? "vadd dispatched (4 workgroups) and checked" : "vadd mismatch", okAdd ? "" : "bad");
+  if (!okAdd) fail("vadd mismatch");
 
   // 2. workgroup reduction (max) + elementwise: exactly 1 workgroup
-  {
-    const x = Float32Array.from({ length: N }, (_, i) => Math.sin(i) + 2);
-    const out = device.createBuffer({ size: N * 4, usage: S });
-    const pipe = pipeline("xl_vscale");
-    run(pipe, [out, dataBuf(x)], [1]);
-    const got = await readBack(out, N);
-    const m = Math.max(...x);
-    const want = x.map((v) => v / m);
-    if (same(got, want, 1e-6)) log(`PASS vscale (workgroup max reduction, 1 workgroup): out[0]=${got[0].toFixed(6)} out[255]=${got[255].toFixed(6)}`);
-    else fail(`vscale: out[0]=${got[0]} want ${want[0]}`);
-  }
+  const x = Float32Array.from({ length: N }, (_, i) => Math.sin(i) + 2);
+  const vscaleOut = device.createBuffer({ size: N * 4, usage: S });
+  const vscalePipe = pipeline("xl_vscale");
+  const vscaleBufs = [vscaleOut, dataBuf(x)];
+  const vscaleBg = bindGroup(vscalePipe, vscaleBufs);
+  run(vscalePipe, vscaleBg, [1]);
+  const gotScale = await readBack(vscaleOut, N);
+  const m = x.reduce((acc, v) => Math.max(acc, v), -Infinity);
+  const wantScale = x.map((v) => v / m);
+  const okScale = same(gotScale, wantScale, 1e-6);
+  setPill("vscale", okScale);
+  setValues("vscale", gotScale, wantScale, 1e-6);
+  logLine(okScale ? "vscale dispatched (1 workgroup) and checked" : "vscale mismatch", okScale ? "" : "bad");
+  if (!okScale) fail("vscale mismatch");
 
-  if (!logEl.textContent.includes("FAIL")) { log("ALL PASS"); document.title = "ALL PASS"; }
+  // 3. timing note: at 256 elements a dispatch is overhead-bound (~23 us of
+  // fixed latency on this iGPU), so this page shows no GPU timing at all.
+  // Throughput numbers live in tools/webgpu_bench.html.
+
+  if (!failed) {
+    setStatus("ALL PASS", "ok");
+    logLine("ALL PASS", "ok");
+  }
 }
 
 main().catch((e) => fail(e.message));

@@ -54,7 +54,7 @@ Every number below comes from the latest full run (`docs/RESULTS_50.md`, regener
 | Benchmark kernels | **77** |
 | Parity failures (XL vs the C reference) | **0** |
 | Special-value parity failures | **0** (over 49 float kernels) |
-| Compiler tests | **63**, all green |
+| Compiler tests | **64**, all green |
 | Speedup vs C `-O2` (geomean) | **5.45x** (74/77 win) |
 | Speedup vs C at the *same* flags (geomean) | **2.04x** (64/77 win) |
 | Speedup vs C++ (same source, g++) (geomean) | **2.25x** (66/77 win) |
@@ -116,7 +116,7 @@ Measured on a Tesla T4 (sm_75, 40 SMs), same XL source compiled to CUDA and to C
 
 The generated CUDA is compiled by the real `nvcc` in CI ([`docs/v1.0/GPU_CI.md`](docs/v1.0/GPU_CI.md)); execution, limits and caveats: [`docs/v1.0/GPU.md`](docs/v1.0/GPU.md), [`docs/v1.0/T4_GPU_RUN.md`](docs/v1.0/T4_GPU_RUN.md).
 
-The generated WGSL has a minimal runnable WebGPU host in `tools/webgpu_demo.html` (bind groups, dispatch, readback, checked against a CPU reference; open it in a WebGPU browser - it prints `ALL PASS`). Its XL source is `tools/webgpu_demo.xl`.
+The generated WGSL has a runnable WebGPU demo in `tools/webgpu_demo.html` (bind groups, dispatch, readback, checked against a CPU reference; open it in a WebGPU browser - it prints `ALL PASS`). Its XL source is `tools/webgpu_demo.xl`. The same kernels compiled to C and to WGSL, benchmarked CPU vs GPU at three sizes, are in `tools/webgpu_bench.html` (`python tools/webgpu_sweep.py`; numbers and caveats in [`docs/VERIFIED.md`](docs/VERIFIED.md) §9).
 
 ## Language and libraries
 

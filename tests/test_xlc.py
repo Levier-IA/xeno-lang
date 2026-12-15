@@ -940,6 +940,19 @@ int main(void) {
                 compile_src(f"fn f(x: f32[8]) {{ let v: &f32[1] = x[{a}..{b}] }}")
         compile_src("fn f(x: f32[8]) { let v: &f32[1] = x[7..8] }")
 
+    def test_zero_loop_lowered_to_memset(self):
+        # a nest that zero-fills a whole array is one memset, like gcc's C
+        for src in ("fn f(x: f32[8]) { for i in 0..8 { x[i] = 0.0 } }",
+                    "fn f(x: f32[4][8]) { for r in 0..4 { for c in 0..8 { x[r, c] = 0.0 } } }",
+                    "fn f(x: i32[16]) { for i in 0..16 { x[i] = 0 } }"):
+            code, _ = compile_src(src)
+            self.assertIn("memset", code)
+        # a partial range or a non-zero value keeps the loop
+        for src in ("fn f(x: f32[8]) { for i in 0..4 { x[i] = 0.0 } }",
+                    "fn f(x: f32[8]) { for i in 0..8 { x[i] = 1.0 } }"):
+            code, _ = compile_src(src)
+            self.assertNotIn("memset", code)
+
     def test_view_slice_end_to_end_gcc(self):
         src = """
 fn sum4(v: &f32[4]) -> f32 {

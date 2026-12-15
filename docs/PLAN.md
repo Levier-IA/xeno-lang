@@ -50,8 +50,10 @@ Rules:
 - Median of 15 trials, warmup, deterministic inputs, fixed sizes that fit in L2.
 - A kernel is a "win" only if `xl` median < `c_base` median. We report both
   comparisons; we never claim a win over `c_native` unless measured.
-- Target: beat `c_base` on all 77. Current run: 75/77, both losses reported in
-  `docs/RESULTS_50.md`. Hard gate: no regression without an explanation there.
+- Target: beat `c_base` on all 77. Current run: 74/77, the three losses
+  (`fp8_dequant_f32` 0.98x, `top_k16_f32` 0.87x, `sparse_loco_f32` 0.98x) are
+  reported in `docs/RESULTS_50.md`. Hard gate: no regression without an
+  explanation there.
 - Hardware is recorded with every number (i7-7660U, 2C/4T, AVX2+FMA).
 
 ## 4. Phases
@@ -72,7 +74,7 @@ State on 2026-12-15 (each line points at its proof):
 | # | Item | State |
 |---|---|---|
 | 1 | Full view model: runtime length, per-dim strides, broadcast, alias safety through parameters (#43) | open; static contiguous views and restrict provenance through `let` bindings shipped |
-| 2 | CUDA cross-block reductions (#38) | open; needs a real GPU to accept. The WGSL host side now has a runnable verified demo (`tools/webgpu_demo.html`, `ALL PASS`) |
+| 2 | CUDA cross-block reductions (#38) | open; needs a real GPU to accept. The WGSL host side now has a runnable verified demo (`tools/webgpu_demo.html`, `ALL PASS`) and a CPU-vs-GPU benchmark (`tools/webgpu_bench.html`): the WGSL reduction is a single workgroup, so `vscale` loses 23-37x to the CPU - the cross-workgroup reduction is the dominant GPU handicap, not the hardware |
 | 3 | Re-verify Qwen2.5-0.5B / SmolLM2 parity on a T4 (#36) | open; blocked, needs a T4 run |
 | 4 | P6 optimize where a kernel loses at equal flags | ongoing; settle single ratios with `--kernel` focused runs (the `top_k*` "2x loss" was noise) |
 | 5 | Compiler robustness under mutated inputs | smoke run: only `XLError` escapes |

@@ -2016,6 +2016,13 @@ class Codegen:
             self.emit(f"{lhs} {s.op} {self.expr(s.expr)};")
             return
         if isinstance(s, For):
+            zf = self.zero_fill(s)
+            if zf is not None:
+                addr, bt, count = zf
+                tmp = self.fresh("_z")
+                self.emit(f"{self.ctype(bt)} *{tmp} = {addr};")
+                self.emit(f"memset({tmp}, 0, (size_t){count} * sizeof(*{tmp}));")
+                return
             if self.gen_vec_for(s, env):
                 return
             v = s.var
@@ -2390,6 +2397,47 @@ class Codegen:
             # the whole vector's value, not the per-lane running value
             return None
         return {"lanes": VLANES[isa], "pre": pre, "lines": lines, "red": red}
+
+    def zero_fill(self, s: For) -> Optional[tuple[str, Type, int]]:
+        """(address, element type, count) when the loop nest zero-fills a whole array.
+
+        `for r in 0..R { for c in 0..C { x[r, c] = 0.0 } }` writes exactly the
+        R*C elements of x, so it becomes one memset - which is what gcc turns
+        the same C into (vector stores over a buffer larger than L2 are slower).
+        Only a full-array nest qualifies; anything else keeps its loop."""
+        def const_int(e: Node) -> Optional[int]:
+            try:
+                v = self.ck.eval_const(e)
+            except XLError:
+                return None
+            return v if isinstance(v, int) and not isinstance(v, bool) else None
+
+        vars_: list[str] = []
+        cur: Node = s
+        while isinstance(cur, For):
+            if const_int(cur.start) != 0:
+                return None
+            vars_.append(cur.var)
+            if len(cur.body.stmts) != 1:
+                return None
+            cur = cur.body.stmts[0]
+        if not (isinstance(cur, Assign) and cur.op == "=" and self.is_zero(cur.expr)
+                and isinstance(cur.target, Index)):
+            return None
+        ix = cur.target
+        if len(ix.indices) != len(vars_) or not all(
+                isinstance(x, Ident) and x.name == v for x, v in zip(ix.indices, vars_)):
+            return None
+        bt = ix.base.ty
+        if bt is None or not bt.is_array or bt.ptr or bt.base in self.ck.structs:
+            return None
+        cur = s
+        for dim in bt.dims:
+            if not isinstance(cur, For) or const_int(cur.end) != dim:
+                return None
+            cur = cur.body.stmts[0]
+        # an array expression is already a flat `T *` in C, whatever its rank
+        return (self.expr(ix.base), bt, bt.flat)
 
     def gen_vec_for(self, s: For, env: dict[str, Type]) -> bool:
         if not (isinstance(s.start, Num) and not num_is_float(s.start.raw)

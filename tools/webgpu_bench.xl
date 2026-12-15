@@ -1,0 +1,19 @@
+// CPU vs WebGPU benchmark source for tools/webgpu_bench.html.
+//   python xlc_gpu.py tools/webgpu_bench.xl --target wgsl -o bench.wgsl
+//   python xlc.py     tools/webgpu_bench.xl -o bench.c --manifest bench.json
+// vadd: elementwise, grid-stride on the GPU (any workgroup count).
+// vscale: max reduction, so the GPU dispatch is exactly one workgroup.
+const N: usize = 65536
+
+@export
+fn vadd(out: f32[N], a: f32[N], b: f32[N]) -> void {
+  for i in 0..N { out[i] = a[i] + b[i] }
+}
+
+@export
+fn vscale(out: f32[N], x: f32[N]) -> void {
+  let m: f32 = 0.0
+  for i in 0..N { if x[i] > m { m = x[i] } }
+  let inv: f32 = m > 0.0 ? 1.0 / m : 0.0
+  for i in 0..N { out[i] = x[i] * inv }
+}

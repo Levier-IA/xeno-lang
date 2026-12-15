@@ -278,7 +278,7 @@ Prefill/decode timings are load-dependent and are not a speed claim.
   `f(v, x[4..8])` stays legal
   (`tests/test_xlc.py::TestXL::test_restrict_alias_through_view_binding`).
 
-`python tests/test_xlc.py` -> `Ran 63 tests in 94.431s` ... `OK`.
+`python tests/test_xlc.py` -> `Ran 64 tests in 97.888s` ... `OK`.
 
 - Negative result, nothing shipped: the equal-flags `top_k16_f32` / `top_k_f32`
   "2x loss" is not stable. A focused re-run (`--kernel ... --trials 15
@@ -295,8 +295,11 @@ mutated programs may only fail with `XLError`, never with a Python exception.
 device of the in-app Chromium:
 
 ```
-PASS vadd (elementwise, 4 workgroups): out[0]=1 out[255]=64.75
-PASS vscale (workgroup max reduction, 1 workgroup): out[0]=0.666686 out[255]=0.497884
+page loaded: WGSL and XL source rendered
+WebGPU device acquired
+shader module compiled
+vadd dispatched (4 workgroups) and checked
+vscale dispatched (1 workgroup) and checked
 ALL PASS
 ```
 
@@ -304,11 +307,52 @@ The vadd dispatch uses 4 workgroups (grid-stride loop); vscale's max reduction
 is a workgroup tree with barriers, so its dispatch is exactly one workgroup.
 The CUDA side still needs a real GPU for multi-block reductions.
 
+## 9. CPU vs WebGPU on the same XL kernels (2026-12-15)
+
+`tools/webgpu_bench.xl` (N elements, `vadd` elementwise + `vscale` max
+reduction then normalize) compiled twice from the same source: to C for the CPU
+(`python xlc.py tools/webgpu_bench.xl -o bench.c`, gcc `-O3 -mavx2 -mfma
+-ffast-math -fopenmp-simd`) and to WGSL for WebGPU
+(`python xlc_gpu.py tools/webgpu_bench.xl --target wgsl`), the WGSL executed in
+the in-app Chromium's WebGPU device. Sweep: `python tools/webgpu_sweep.py` then
+each `bench/build/webgpu_bench_N.html` (CPU driver `tools/webgpu_bench_cpu.c`).
+
+CPU and GPU are the best of the repeats (ns per iteration; GPU repeats differ
+by up to 27%, CPU by up to 2.5x under load, so ratios are indicative):
+
+| N (per array) | kernel | CPU | WebGPU | CPU/GPU |
+|---|---|---:|---:|---:|
+| 65,536 (256 KB) | vadd | 41.9 us | 120.0 us | 0.35 |
+| 65,536 | vscale | 55.9 us | 1.89 ms | 0.030 |
+| 262,144 (1 MB) | vadd | 257.8 us | 494.0 us | 0.52 |
+| 262,144 | vscale | 234.8 us | 8.78 ms | 0.027 |
+| 1,048,576 (4 MB) | vadd | 1.18 ms | 1.51 ms | 0.78 |
+| 1,048,576 | vscale | 1.62 ms | 36.9 ms | 0.044 |
+
+Both kernels together (sum), CPU/GPU: 0.049 (N=64K), 0.053 (N=256K), 0.073
+(N=1M).
+
+Reading:
+
+- On this machine the CPU wins at every size. The GPU part is the Intel Iris
+  Plus iGPU of the 2-core i7-7660U, sharing system RAM with the CPU, and GPU
+  time is `submit + onSubmittedWorkDone` around 50 (vadd) / 20 (vscale)
+  dispatches per round, min over 5 rounds - dispatch overhead included.
+- `vadd` converges toward parity as N grows (2.9x slower -> 1.3x). At N=1M,
+  dispatching 16,384 workgroups vs 1,024 (grid-stride) changed it by <2%
+  (1.51 ms vs 1.54 ms): the workgroup count is not the bottleneck.
+- `vscale` is 23-37x slower on the GPU because the WGSL backend's reduction
+  spans one workgroup, so the dispatch is exactly one 64-thread workgroup for
+  the whole array. That is a backend limit (cross-workgroup reductions, #38),
+  not a hardware verdict.
+- Workgroup sizes are 64; the GPU results were checked against a JS reference
+  (`same(got, want, 1e-5)`) before being timed.
+
 ## Verdicts
 
 | Element | Verdict |
 |---|---|
-| `tests/test_xlc.py` (63 tests) | TRUE locally (MinGW gcc, Windows) |
+| `tests/test_xlc.py` (64 tests) | TRUE locally (MinGW gcc, Windows) |
 | All 10 other `tests/*.py` suites | TRUE locally (numpy present) |
 | 73-kernel benchmark parity, smoke settings | TRUE locally (0 failures, 49 special-value kernels) |
 | 77-kernel benchmark parity, full settings (2026-12-15) | TRUE locally (0 failures, 49 special-value kernels) |
