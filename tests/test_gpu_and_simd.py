@@ -132,6 +132,19 @@ fn counter(n: usize[1], x: f32[64]) {
         self.assertIn("__syncthreads();", cu)
         self.assertIn("fmaxf(_red0[threadIdx.x], _red0[threadIdx.x + _s])", cu)
 
+    def test_cuda_host_launcher(self) -> None:
+        cu, _ = xlc_gpu.compile_gpu_source(SRC, target="cuda", host=True)
+        # one launcher per @export kernel, with the transfer/launch/free sequence
+        self.assertIn("static int xl_launch_pack_and_scale(", cu)
+        self.assertIn("static int xl_launch_vec_silu(", cu)
+        self.assertIn("cudaMalloc(&d_out", cu)
+        self.assertIn("cudaMemcpyHostToDevice", cu)
+        self.assertIn("cudaMemcpyDeviceToHost", cu)
+        self.assertIn("xl_vec_silu<<<dim3(", cu)
+        # a kernel without --host has no launcher
+        plain, _ = xlc_gpu.compile_gpu_source(SRC, target="cuda")
+        self.assertNotIn("xl_launch_vec_silu", plain)
+
     def test_cuda_compiles_as_host_cpp(self) -> None:
         """The generated CUDA is valid C++ once the CUDA builtins are shimmed."""
         gxx = shutil.which("g++")
