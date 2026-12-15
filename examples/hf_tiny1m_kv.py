@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import inspect
 import os
 import statistics
 import subprocess
@@ -37,11 +38,25 @@ def load_assets(cache_dir: Path):
     cfg = json.loads(config.read_text(encoding="utf-8"))
     expected = {"hidden_size": 128, "num_hidden_layers": 4, "num_attention_heads": 2,
                 "num_key_value_heads": 2, "head_dim": 64, "vocab_size": 512,
-                "max_position_embeddings": 256}
+                "max_position_embeddings": 256, "rms_norm_eps": 1e-6,
+                "rope_theta": 10000.0}
     for key, value in expected.items():
         if cfg.get(key) != value:
             raise ValueError(f"unexpected config {key}: {cfg.get(key)!r} != {value!r}")
     state = load_file(str(weights_path))
+    expected_keys = {"model.embed_tokens.weight", "model.norm.weight", "lm_head.weight"}
+    for i in range(LAYERS):
+        p = f"model.layers.{i}."
+        expected_keys.update({
+            p + "input_layernorm.weight", p + "self_attn.q_proj.weight",
+            p + "self_attn.k_proj.weight", p + "self_attn.v_proj.weight",
+            p + "self_attn.o_proj.weight", p + "post_attention_layernorm.weight",
+            p + "mlp.gate_proj.weight", p + "mlp.up_proj.weight",
+            p + "mlp.down_proj.weight",
+        })
+    missing, unexpected = sorted(expected_keys - set(state)), sorted(set(state) - expected_keys)
+    if missing or unexpected:
+        raise ValueError(f"checkpoint tensor keys mismatch; missing={missing}, unexpected={unexpected}")
     pieces = []
 
     def add(name, shape):
@@ -109,7 +124,14 @@ def torch_model():
         REPO_ID, subfolder="hf", revision=REVISION, torch_dtype=torch.float32,
     ).to("cpu")
     model.eval()
-    return torch, model
+    cache_arg = "cache" if "cache" in inspect.signature(model.forward).parameters else "past_key_values"
+    return torch, model, cache_arg
+
+
+def output_cache(output):
+    if hasattr(output, "cache") and output.cache is not None:
+        return output.cache
+    return output.past_key_values
 
 
 def median_ms(samples):
@@ -132,7 +154,7 @@ def main():
     token_ids = list(tokenizer.encode(args.prompt, out_type=int, add_bos=True, add_eos=False))
     if not token_ids or len(token_ids) + args.new_tokens > SEQ:
         ap.error(f"prompt + generated tokens must fit the {SEQ}-token context")
-    torch, model = torch_model()
+    torch, model, cache_arg = torch_model()
     ids = torch.tensor([token_ids], dtype=torch.long)
 
     with tempfile.TemporaryDirectory(prefix="xl-tiny1m-kv-") as tmp:
@@ -151,7 +173,7 @@ def main():
             out = model(input_ids=ids, use_cache=True)
             torch_prefill_s = time.perf_counter() - t0
             torch_logits = out.logits[0, -1].cpu().numpy()
-            past = out.past_key_values
+            past = output_cache(out)
 
         np.testing.assert_allclose(xl_logits, torch_logits, atol=args.atol, rtol=args.rtol)
         if int(xl_logits.argmax()) != int(torch_logits.argmax()):
@@ -180,10 +202,10 @@ def main():
             with torch.inference_mode():
                 t0 = time.perf_counter()
                 tout = model(input_ids=torch.tensor([[token_torch]], dtype=torch.long),
-                              past_key_values=past, use_cache=True)
+                              use_cache=True, **{cache_arg: past})
                 torch_decode_times.append(time.perf_counter() - t0)
                 current_torch = tout.logits[0, -1].cpu().numpy()
-                past = tout.past_key_values
+                past = output_cache(tout)
             np.testing.assert_allclose(current_xl, current_torch, atol=args.atol, rtol=args.rtol)
             max_abs = max(max_abs, float(np.max(np.abs(current_xl.astype(np.float64) -
                                                         current_torch.astype(np.float64)))))
@@ -207,9 +229,9 @@ def main():
             for step in range(max(0, args.new_tokens - 1)):
                 t0 = time.perf_counter()
                 out = model(input_ids=torch.tensor([[token]], dtype=torch.long),
-                            past_key_values=past, use_cache=True)
+                            use_cache=True, **{cache_arg: past})
                 torch_dec.append(time.perf_counter() - t0)
-                past = out.past_key_values
+                past = output_cache(out)
                 token = int(out.logits[0, -1].argmax())
 
         if args.new_tokens > 1:
