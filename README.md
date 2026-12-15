@@ -16,13 +16,13 @@
 </p>
 
 A small, statically shaped, AI-native language that compiles to C99.
-This is **v1.4.1**: a real compiler and runtime, a 77-kernel parity/benchmark suite, CUDA / WGSL code generation, and a tiny decoder-only Transformer with incremental K/V-cache inference. GPU execution measurements are documented separately with their hardware and verification limits.
+This is **v1.4.2**: a real compiler and runtime, a 77-kernel parity/benchmark suite, CUDA / WGSL code generation, and a tiny decoder-only Transformer with incremental K/V-cache inference. GPU execution measurements are documented separately with their hardware and verification limits.
 
 ## Quick start
 
 ```
 pip install xl-lang                     # or `pip install -e .` from a checkout
-xlc --version                           # xlc 1.4.1
+xlc --version                           # xlc 1.4.2
 xlc tests/smoke.xl -o smoke.c --manifest smoke.json
 gcc -O3 -mavx2 -mfma -std=c11 -I runtime smoke.c -lm -o smoke
 python examples/build.py hello          # compile, link and run examples/hello.xl
