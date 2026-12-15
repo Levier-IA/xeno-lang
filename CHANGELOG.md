@@ -4,6 +4,11 @@ All notable changes to XL (Xeno-AI Language) are recorded here.
 Format: [Keep a Changelog](https://keepachangelog.com/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+- `examples/tiny_gpt_infer.py` crashed on Windows at exit (`PermissionError` / `NotADirectoryError` while deleting the still-loaded `tiny_gpt.dll` from its temp dir), so it printed nothing. The temp dir now uses `ignore_cleanup_errors=True`, as `hf_tiny1m_kv.py` already did; the demo prints its decode again.
+
 ## [1.4.2] - 2026-12-15
 
 ### Fixed

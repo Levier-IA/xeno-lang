@@ -107,7 +107,7 @@ def main() -> int:
     v_cache = np.zeros_like(k_cache)
     logits = np.zeros(VOCAB, dtype=np.float32)
 
-    with tempfile.TemporaryDirectory(prefix="xl-tiny-gpt-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="xl-tiny-gpt-", ignore_cleanup_errors=True) as tmp:
         _library, forward, decode = build_decoder(tmp)
         forward(logits.ctypes.data_as(FLOAT_P), tokens.ctypes.data_as(ctypes.POINTER(ctypes.c_size_t)),
                 len(prompt), weights.ctypes.data_as(FLOAT_P),
