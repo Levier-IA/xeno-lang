@@ -3,7 +3,7 @@ message: "If you use this language or its benchmarks, please cite it."
 title: "XL - Xeno-AI Language"
 abstract: "A small, statically shaped, AI-native language that compiles to C99, with tensor shapes in the type system, AI primitives as builtins, and 77 parity-verified benchmark kernels."
 type: software
-version: 1.4.0
+version: 1.4.1
 date-released: 2026-12-15
 license: MIT
 repository-code: "https://github.com/bahira/xeno-lang"

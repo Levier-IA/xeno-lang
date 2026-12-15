@@ -4,6 +4,11 @@ All notable changes to XL (Xeno-AI Language) are recorded here.
 Format: [Keep a Changelog](https://keepachangelog.com/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.4.1] - 2026-12-15
+
+### Fixed
+- The DOI badge on PyPI was intermittently broken: `pypi-camo` proxies the image and Zenodo sometimes answers too slowly, so camo returned `504` (measured once, then `200` three times - it is flaky, not permanently down). The badge is now a static `img.shields.io` one with the same DOI and the same `doi.org` link; shields.io is served reliably by camo on the same page. The DOI link itself resolves (`doi.org` -> `zenodo.org/records/25120894`, HTTP 200).
+
 ## [1.4.0] - 2026-12-15
 
 ### Added
