@@ -4,7 +4,7 @@ All notable changes to XL (Xeno-AI Language) are recorded here.
 Format: [Keep a Changelog](https://keepachangelog.com/), versions follow
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## [1.4.0] - 2026-12-15
 
 ### Added
 - `notebooks/t4_model_gpu.py` (+ `t4_model_gpu.ipynb`): a T4/Colab benchmark of model-shaped XL kernels (SwiGLU, row RMSNorm, row softmax at Qwen2.5-0.5B-like shapes) compiled to CUDA for the GPU and C99 for the CPU, checked for parity and timed on both. Verified locally without a GPU: `--emit-only` generates all three kernels and the CPU reference compiles with gcc. The GPU timings are unverified until it runs on a T4 - and the generated CUDA shows the current gap: only the flat elementwise loop gets the parallel mapping, the two row-reduction kernels fall back to one thread. `tools/webgpu_bench.xl` (`.html`, `_cpu.c`, `webgpu_sweep.py`): the same XL kernels (`vadd`, `vscale`) compiled to C for the CPU and to WGSL for WebGPU, at N = 64K, 256K and 1M, checked against a reference before timing. Measured on this laptop's iGPU: the CPU wins every size - vadd converges toward parity (2.9x -> 1.3x slower on the GPU as N grows), vscale is 23-37x slower on the GPU because the WGSL reduction is a single workgroup. Ratios are indicative (GPU repeats differ by up to 27%). Details in `docs/VERIFIED.md` §9.
@@ -19,6 +19,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versions follow
 - `examples/llama_tiny1m_kv.xl`: `forward` now also fills the K/V cache, so one batched prefill pass can be followed by `decode`. `examples/hf_tiny1m_kv.py` uses it for prefill, and `tests/test_llama_tiny1m_prefill.py` checks the prefill logits and cache against sequential decode.
 
 ### Fixed
+- The PyPI project page showed a broken dashboard image: PyPI proxies every image through `pypi-camo`, which cannot fetch a relative path, so `docs/dashboard.svg` returned 404 there. The README now points at the absolute `raw.githubusercontent.com` URL (verified `200 image/svg+xml` through camo).
 - `let v: &T[N] = x[a..b]` emitted an array of pointers plus a `memcpy`; a view binding is now the single pointer it is (`float *v = (x + a);`).
 - The `restrict` alias check treated a let-bound view as a fresh array; it now follows the view back to its base (and through nested bindings), so `f(v, x)` is rejected while `f(v, x[4..8])` stays legal.
 - README still announced v1.2.0 while the CLI, the changelog and the release commit are v1.3.0; its dashboard, showcase table and charts now come from the 77-kernel run (`docs/RESULTS_50.md`).
