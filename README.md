@@ -54,17 +54,17 @@ Every number below comes from the latest full run (`docs/RESULTS_50.md`, regener
 | Benchmark kernels | **77** |
 | Parity failures (XL vs the C reference) | **0** |
 | Special-value parity failures | **0** (over 49 float kernels) |
-| Compiler tests | **64**, all green |
-| Speedup vs C `-O2` (geomean) | **4.91x** (72/77 win) |
-| Speedup vs C at the *same* flags (geomean) | **1.43x** (39/77 win) |
-| Speedup vs C++ (same source, g++) (geomean) | **1.43x** (43/77 win) |
-| Speedup vs hand-written AVX2 asm (3-kernel subset) | **1.01x** (2/3) |
-| Speedup vs C native control (geomean) | **5.01x** (75/77 win) |
+| Compiler tests | **65**, all green |
+| Speedup vs C `-O2` (geomean) | **5.13x** (74/77 win) |
+| Speedup vs C at the *same* flags (geomean) | **1.47x** (44/77 win) |
+| Speedup vs C++ (same source, g++) (geomean) | **1.48x** (49/77 win) |
+| Speedup vs hand-written AVX2 asm (3-kernel subset) | **1.00x** (2/3) |
+| Speedup vs C native control (geomean) | **5.32x** (72/77 win) |
 | Median run-to-run spread | **0%** on the GitHub runner (3 rounds) |
 
-The run behind these numbers comes from a GitHub Actions runner (x86_64 Linux, 4 vCPUs, gcc 15.2), not a workstation: the report records the machine in its provenance header, and ratios are machine-dependent. The asm subset is 3 kernels: treat its ratio as indicative, not a claim.
+The run behind these numbers comes directly from GitHub Actions (`Full Kernel Benchmark #49650092153`, commit `b16c7a0`, `ubuntu-latest`, 4 vCPUs, `gcc 15.2.0`), not a local laptop: [`docs/RESULTS_50.md`](https://github.com/bahira/xeno-lang/blob/main/docs/RESULTS_50.md) archives the complete 77-kernel table. The asm subset is 3 kernels: treat its ratio as indicative, not a claim.
 
-See [`docs/RESULTS_50.md`](https://github.com/bahira/xeno-lang/blob/main/docs/RESULTS_50.md), [`docs/XPv4_CONTEXT.md`](https://github.com/bahira/xeno-lang/blob/main/docs/XPv4_CONTEXT.md), and the [Interactive Showcase](https://bahira.github.io/xeno-lang/) for full leaderboards, XPv4 retrieval benchmarks, and reproducibility instructions.
+See [`docs/RESULTS_50.md`](https://github.com/bahira/xeno-lang/blob/main/docs/RESULTS_50.md), [`docs/ci/2026-12-15_RUNS.md`](https://github.com/bahira/xeno-lang/blob/main/docs/ci/2026-12-15_RUNS.md), [`docs/XPv4_CONTEXT.md`](https://github.com/bahira/xeno-lang/blob/main/docs/XPv4_CONTEXT.md), and the [Interactive Showcase](https://bahira.github.io/xeno-lang/) for full leaderboards, XPv4 retrieval benchmarks, and reproducibility instructions.
 
 ### CI proof
 
@@ -127,7 +127,7 @@ The generated WGSL has a runnable WebGPU demo in `tools/webgpu_demo.html` (bind 
 - [`docs/LANGUAGE.md`](https://github.com/bahira/xeno-lang/blob/main/docs/LANGUAGE.md): the reference - static shapes, structs, heap and strings, shape generics, modules, SIMD codegen, GPU codegen.
 - [`docs/API.md`](https://github.com/bahira/xeno-lang/blob/main/docs/API.md): every function of every library, with real signatures.
 - `lib/xeno.xl` (XENO codec, binding `lib/xenopy.py`), `lib/xpv4.xl` (exact top-k retrieval, binding `lib/xpv4py.py`), `lib/tensor.xl`, `lib/autodiff.xl`, `lib/spear.xl`, and `libxl` (`lib/xl.h` + `libxl.a`).
-- [`examples/`](https://github.com/bahira/xeno-lang/blob/main/examples/README.md): runnable programs (`python examples/build.py hello`), including a two-layer decoder-only Transformer with learned positions and incremental K/V-cache decoding. Both full prefill and cached decode are checked against an independent NumPy reference; see [`docs/INFERENCE.md`](https://github.com/bahira/xeno-lang/blob/main/docs/INFERENCE.md).
+- [`examples/`](https://github.com/bahira/xeno-lang/blob/main/examples/README.md): runnable programs (`python examples/build.py hello`), including SPEAR zero-transcendental autodiff training (`examples/train_spear_fast.xl`: `1.7667 -> 0.0435` loss on 16 samples) and a two-layer decoder-only Transformer with learned positions and incremental K/V-cache decoding checked against NumPy ([`docs/INFERENCE.md`](https://github.com/bahira/xeno-lang/blob/main/docs/INFERENCE.md)).
 - [`docs/codegraph/`](https://github.com/bahira/xeno-lang/blob/main/docs/codegraph/README.md): definitions, call edges and the C runtime surface of the compiler.
 
 ## Otherwise applied
