@@ -6,9 +6,9 @@ build computes the same thing as the C reference:
 
 | # | Kernel | Shape | XL | C `-O2` | C same flags | XL vs `-O2` | XL vs same flags |
 |---|---|---|---:|---:|---:|---:|---:|
-| 1 | [`attention_f32`](#1-attention) | Q/K/V/O `f32[4][128][64]` | **1.27 ms** | 33.80 ms | 27.51 ms | **26.52x** | **21.58x** |
-| 2 | [`gemm_f32`](#2-gemm) | `C[128][128] = A[128][128] x B[128][128]` | **260.2 us** | 6.76 ms | 6.68 ms | **26.00x** | **25.67x** |
-| 3 | [`softmax_f32`](#3-softmax) | `[256][128]`, row-wise stable | **91.5 us** | 903.2 us | 433.7 us | **9.87x** | **4.74x** |
+| 1 | [`attention_f32`](#1-attention) | Q/K/V/O `f32[4][128][64]` | **725.2 us** | 17.17 ms | 13.56 ms | **23.67x** | **18.69x** |
+| 2 | [`gemm_f32`](#2-gemm) | `C[128][128] = A[128][128] x B[128][128]` | **180.4 us** | 4.42 ms | 4.36 ms | **24.49x** | **24.17x** |
+| 3 | [`softmax_f32`](#3-softmax) | `[256][128]`, row-wise stable | **54.1 us** | 451.6 us | 371.4 us | **8.34x** | **6.86x** |
 
 Every number is copied from `docs/RESULTS_50.md` (full run of 2026-12-15,
 i7-7660U, 2C/4T, gcc 15.2 MinGW, median of 15 trials, min across 3 rounds).
@@ -24,13 +24,13 @@ whole kernel is a score pass, a stable softmax, and a value accumulation.
 
 | Build | Time | Relative to XL |
 |---|---:|---:|
-| XL | 1.27 ms | 1.00x |
-| C `-O2` | 33.80 ms | 26.52x slower |
-| C, same flags as XL | 27.51 ms | 21.58x slower |
-| C++ (g++, same source) | 32.28 ms | 25.32x slower |
-| C `-march=native -ffast-math` | 21.43 ms | 16.81x slower |
+| XL | 725.2 us | 1.00x |
+| C `-O2` | 17.17 ms | 23.67x slower |
+| C, same flags as XL | 13.56 ms | 18.69x slower |
+| C++ (g++, same source) | 13.72 ms | 18.92x slower |
+| C `-march=native -ffast-math` | 23.40 ms | 32.27x slower |
 
-Parity PASS, max rel err 1.72e-03, median run-to-run spread 7%.
+Parity PASS, max rel err 1.72e-03, median run-to-run spread 3%.
 
 ## 2. GEMM
 
@@ -42,13 +42,13 @@ contiguous dot product the backend can vectorize.
 
 | Build | Time | Relative to XL |
 |---|---:|---:|
-| XL | 260.2 us | 1.00x |
-| C `-O2` | 6.76 ms | 26.00x slower |
-| C, same flags as XL | 6.68 ms | 25.67x slower |
-| C++ (g++, same source) | 6.13 ms | 23.57x slower |
-| C `-march=native -ffast-math` | 6.13 ms | 23.55x slower |
+| XL | 180.4 us | 1.00x |
+| C `-O2` | 4.42 ms | 24.49x slower |
+| C, same flags as XL | 4.36 ms | 24.17x slower |
+| C++ (g++, same source) | 4.12 ms | 22.85x slower |
+| C `-march=native -ffast-math` | 5.70 ms | 31.58x slower |
 
-Parity PASS, max rel err 7.67e-04, median spread **15%** - the middle of
+Parity PASS, max rel err 7.67e-04, median spread **8%** - the largest of
 the three.
 
 ## 3. Softmax
@@ -60,13 +60,13 @@ rows of 128.
 
 | Build | Time | Relative to XL |
 |---|---:|---:|
-| XL | 91.5 us | 1.00x |
-| C `-O2` | 903.2 us | 9.87x slower |
-| C, same flags as XL | 433.7 us | 4.74x slower |
-| C++ (g++, same source) | 772.7 us | 8.44x slower |
-| C `-march=native -ffast-math` | 1.02 ms | 11.20x slower |
+| XL | 54.1 us | 1.00x |
+| C `-O2` | 451.6 us | 8.34x slower |
+| C, same flags as XL | 371.4 us | 6.86x slower |
+| C++ (g++, same source) | 390.3 us | 7.21x slower |
+| C `-march=native -ffast-math` | 611.8 us | 11.30x slower |
 
-Parity PASS, max rel err 5.97e-07, median spread 16%.
+Parity PASS, max rel err 5.97e-07, median spread 5%.
 
 ## Why it wins
 
@@ -78,8 +78,8 @@ cannot see the shapes and it is not written to vectorize the same way.
 
 ## Honest reading
 
-- The spread is real on a 2-core laptop (7% to 16% median run-to-run for
-  these three, 17% overall). The ordering XL < C held on every run of this
+- The spread is real on a 2-core laptop (3% to 8% median run-to-run for
+  these three, 7% overall). The ordering XL < C held on every run of this
   table, but a single ratio is noisy; parity and the 77-kernel aggregate are
   the proof.
 - These are kernels that fit in L2, not a model end-to-end.

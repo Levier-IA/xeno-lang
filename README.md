@@ -1,4 +1,4 @@
-﻿# XL - Xeno-AI Language
+# XL - Xeno-AI Language
 
 [![CI](https://github.com/bahira/xeno-lang/actions/workflows/ci.yml/badge.svg)](https://github.com/bahira/xeno-lang/actions/workflows/ci.yml)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25120894.svg)](https://doi.org/10.5281/zenodo.25120894)
@@ -54,15 +54,15 @@ Every number below comes from the latest full run (`docs/RESULTS_50.md`, regener
 | Benchmark kernels | **77** |
 | Parity failures (XL vs the C reference) | **0** |
 | Special-value parity failures | **0** (over 49 float kernels) |
-| Compiler tests | **61**, all green |
-| Speedup vs C `-O2` (geomean) | **5.81x** (75/77 win) |
-| Speedup vs C at the *same* flags (geomean) | **2.14x** (55/77 win) |
-| Speedup vs C++ (same source, g++) (geomean) | **2.20x** (56/77 win) |
-| Speedup vs hand-written AVX2 asm (3-kernel subset) | **1.24x** (3/3) |
-| Speedup vs C native control (geomean) | **5.15x** (73/77 win) |
-| Median run-to-run spread | **17%** on this 2-core laptop (loaded) |
+| Compiler tests | **63**, all green |
+| Speedup vs C `-O2` (geomean) | **5.45x** (74/77 win) |
+| Speedup vs C at the *same* flags (geomean) | **2.04x** (64/77 win) |
+| Speedup vs C++ (same source, g++) (geomean) | **2.25x** (66/77 win) |
+| Speedup vs hand-written AVX2 asm (3-kernel subset) | **1.09x** (2/3) |
+| Speedup vs C native control (geomean) | **6.70x** (77/77 win) |
+| Median run-to-run spread | **7%** on this 2-core laptop |
 
-The asm subset is 3 kernels on a machine with 17% median spread: its ratio still moves between runs, so treat it as indicative, not a claim.
+The asm subset is 3 kernels on a machine where the spread still moves between runs: treat its ratio as indicative, not a claim.
 
 See [`docs/RESULTS_50.md`](docs/RESULTS_50.md), [`docs/XPv4_CONTEXT.md`](docs/XPv4_CONTEXT.md), and the [Interactive Showcase](https://bahira.github.io/xeno-lang/) for full leaderboards, XPv4 retrieval benchmarks, and reproducibility instructions.
 
@@ -86,9 +86,9 @@ Three kernels every AI stack runs, with charts generated from the measured table
 
 | Kernel | XL | C `-O2` | XL vs `-O2` | XL vs C at the same flags |
 |---|---:|---:|---:|---:|
-| `attention_f32` (4 heads x 128 keys x 64 dims) | **1.27 ms** | 33.80 ms | **26.52x** | **21.58x** |
-| `gemm_f32` (128x128 x 128x128) | **260.2 us** | 6.76 ms | **26.00x** | **25.67x** |
-| `softmax_f32` (256 rows x 128) | **91.5 us** | 903.2 us | **9.87x** | **4.74x** |
+| `attention_f32` (4 heads x 128 keys x 64 dims) | **725.2 us** | 17.17 ms | **23.67x** | **18.69x** |
+| `gemm_f32` (128x128 x 128x128) | **180.4 us** | 4.42 ms | **24.49x** | **24.17x** |
+| `softmax_f32` (256 rows x 128) | **54.1 us** | 451.6 us | **8.34x** | **6.86x** |
 
 ![attention_f32: XL vs the C baselines](https://raw.githubusercontent.com/bahira/xeno-lang/main/docs/showcase/attention_f32.png)
 

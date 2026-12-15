@@ -24,6 +24,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versions follow
 - `docs/codegraph/` was stale (201 definitions in 10 files, now 235 in 12); regenerated with `docs/codegraph/build_graph.py`.
 
 ### Changed
+- `groupnorm_f32`: the 1024-element group is reduced as one flat range (`&in[n, g*4, 0, 0]` + pointer indexing) instead of 64 short loops, and the normalization uses the C reference's reciprocal. Parity PASS; full run XL 25.6 us (45.0 us before), equal-flags 0.65x -> 0.85x, vs C `-O2` 8.36x. The machine's spread (7% this run, 17% before) makes the size of the win imprecise.
 - Docs refreshed to the current state: `PLAN.md` (77 kernels, real phase statuses, 15 trials, rolling must-have backlog), `INFERENCE.md` (the tiny-GPT prefill is one pass through `forward`), `examples/README.md` (the Tiny1M Llama examples and their HF harnesses), `LANGUAGE.md` (restrict provenance through let-bound views), `API.md` (every lib function named or covered by a section note).
 - The benchmark report header says its file name is historical: the suite has grown past 50 kernels.
 

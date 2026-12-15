@@ -81,6 +81,7 @@ State on 2026-12-15 (each line points at its proof):
 | 8 | Stale remote feature branches | delete only after approval |
 | 9 | Release/tag | the user's call |
 | 10 | CI | every workflow green on the pushed commits |
+| 11 | More ideas from Miyamoto-Renya/Why | surveyed 2026-12-15: `slots.py` already mined (packed MoE); the NCA/optimizer Triton kernels are vendored binaries, not source; GRPO sequence log-probs and speculative accept/reject are kernel-shaped but marginal; bloom dedup and shard packing are not kernels |
 
 ## 6. Risks
 

@@ -184,32 +184,26 @@ fn rmsnorm_f32(out: f32[ROWS][COLS], in: f32[ROWS][COLS], gamma: f32[COLS]) -> v
 fn groupnorm_f32(out: f32[8][16][16][16], in: f32[8][16][16][16], gamma: f32[16], beta: f32[16]) -> void {
   for n in 0..8 {
     for g in 0..4 {
+      // the 1024-element group as one flat range: one vectorized reduction
+      // instead of 64 short ones, and the same reciprocal as the C reference
+      let p: &f32 = &in[n, g * 4, 0, 0]
+      let o: &f32 = &out[n, g * 4, 0, 0]
       let mu: f32 = 0.0
-      for c in 0..4 {
-        for h in 0..16 {
-          for w in 0..16 {
-            mu += in[n, g * 4 + c, h, w]
-          }
-        }
+      for i in 0..1024 {
+        mu += p[i]
       }
       mu /= 1024.0
       let var: f32 = 0.0
-      for c in 0..4 {
-        for h in 0..16 {
-          for w in 0..16 {
-            let d: f32 = in[n, g * 4 + c, h, w] - mu
-            var += d * d
-          }
-        }
+      for i in 0..1024 {
+        let d: f32 = p[i] - mu
+        var += d * d
       }
       var /= 1024.0
-      let rs: f32 = sqrt(var + 1e-5)
+      let inv: f32 = 1.0 / sqrt(var + 1e-5)
       for c in 0..4 {
         let ch: usize = g * 4 + c
-        for h in 0..16 {
-          for w in 0..16 {
-            out[n, ch, h, w] = (in[n, ch, h, w] - mu) / rs * gamma[ch] + beta[ch]
-          }
+        for i in 0..256 {
+          o[c * 256 + i] = (p[c * 256 + i] - mu) * inv * gamma[ch] + beta[ch]
         }
       }
     }
