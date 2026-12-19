@@ -1,0 +1,29 @@
+name: Strata Synergy Gate CI
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/strata_synergy_gate.py'
+      - '.github/workflows/strata_synergy_gate.yml'
+
+jobs:
+  synergy-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run Strata Synergy Gate Self-Test
+        run: |
+          python3 tools/strata_synergy_gate.py --self-test --out strata_synergy_receipt.json
+          echo "### Strata Synergy Gate Receipt" >> "$GITHUB_STEP_SUMMARY"
+          echo '```json' >> "$GITHUB_STEP_SUMMARY"
+          cat strata_synergy_receipt.json >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: strata-synergy-receipt
+          path: strata_synergy_receipt.json
