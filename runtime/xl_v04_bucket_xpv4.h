@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <math.h>
 #include <string.h>
+#include <limits.h>
 
 #if defined(__AVX2__)
 #include <immintrin.h>
@@ -16,7 +17,7 @@
 #include <intrin.h>
 #endif
 
-#define XL_V04_BUCKET_XPV4_ABI_VERSION 0x00040100u
+#define XL_V04_BUCKET_XPV4_ABI_VERSION 0x00040101u
 
 #ifndef XL_XPV4_D
 #define XL_XPV4_D 64
@@ -189,8 +190,8 @@ static inline int64_t xl_bucket_dot_i8_i16_exact(
         acc0 = vmlal_s16(acc0, vget_low_s16(k16), vget_low_s16(q16));
         acc1 = vmlal_s16(acc1, vget_high_s16(k16), vget_high_s16(q16));
     }
-    int32x4_t s32 = vaddq_s32(acc0, acc1);
-    int64x2_t s64 = vpaddlq_s32(s32);
+    /* Widen BEFORE summing acc0+acc1 to stay overflow-free up to D<=4080 */
+    int64x2_t s64 = vaddq_s64(vpaddlq_s32(acc0), vpaddlq_s32(acc1));
     return vgetq_lane_s64(s64, 0) + vgetq_lane_s64(s64, 1);
 #else
     int64_t acc = 0;
@@ -262,8 +263,9 @@ static inline float xl_xpv4_dual_ub_chunk(
     xl_xpv4_query_prep_t qp;
     xl_xpv4_prep_query(&qp, q_i16, q_scale, q_l1_err, q_l2_norm);
     qp.inv_sqrt_d = inv_sqrt_d;
-    /* xl_xpv4_chunk_t prefix is layout-identical to xl_xpv4_meta_t */
-    return xl_xpv4_dual_ub_meta_prep((const xl_xpv4_meta_t *)c, &qp);
+    xl_xpv4_meta_t m;
+    memcpy(&m, c, sizeof(m));
+    return xl_xpv4_dual_ub_meta_prep(&m, &qp);
 }
 
 /* --- Freivalds Verification over F_{2^61 - 1} (Single & Batch) --- */
@@ -346,7 +348,9 @@ static inline xl_xpv4_bucket_result_t xl_xpv4_bucket_argmax(
 
     for (size_t c_idx = 0; c_idx < num_chunks; ++c_idx) {
         const xl_xpv4_chunk_t *c = &chunks[c_idx];
-        float ub = xl_xpv4_dual_ub_meta_prep((const xl_xpv4_meta_t *)c, &qp);
+        xl_xpv4_meta_t cm;
+        memcpy(&cm, c, sizeof(cm));
+        float ub = xl_xpv4_dual_ub_meta_prep(&cm, &qp);
         if (ub < res.best_score) continue;
         res.chunks_opened++;
         const float factor = (qp.q_scale * c->scale) * qp.inv_sqrt_d;
