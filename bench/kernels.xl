@@ -1535,9 +1535,32 @@ fn ev_gamma(pol: usize) -> f64 {
 
 fn ev_softmax(p: f32[EVSEQ], sc: f32[EVSEQ], n: usize) -> void {
   let mx: f32 = sc[0]
-  for j in 1..n { if sc[j] > mx { mx = sc[j] } }
-  let s: f32 = 0.0
-  for j in 0..n { let e: f32 = exp(sc[j] - mx); p[j] = e; s += e }
+  for j in 1..n { mx = fmax(mx, sc[j]) }
+  let s0: f32 = 0.0
+  let s1: f32 = 0.0
+  let s2: f32 = 0.0
+  let s3: f32 = 0.0
+  let s4: f32 = 0.0
+  let s5: f32 = 0.0
+  let s6: f32 = 0.0
+  let s7: f32 = 0.0
+  let jj: usize = 0
+  while jj + 8 <= n {
+    let e0: f32 = exp_fast(sc[jj] - mx); p[jj] = e0; s0 += e0
+    let e1: f32 = exp_fast(sc[jj + 1] - mx); p[jj + 1] = e1; s1 += e1
+    let e2: f32 = exp_fast(sc[jj + 2] - mx); p[jj + 2] = e2; s2 += e2
+    let e3: f32 = exp_fast(sc[jj + 3] - mx); p[jj + 3] = e3; s3 += e3
+    let e4: f32 = exp_fast(sc[jj + 4] - mx); p[jj + 4] = e4; s4 += e4
+    let e5: f32 = exp_fast(sc[jj + 5] - mx); p[jj + 5] = e5; s5 += e5
+    let e6: f32 = exp_fast(sc[jj + 6] - mx); p[jj + 6] = e6; s6 += e6
+    let e7: f32 = exp_fast(sc[jj + 7] - mx); p[jj + 7] = e7; s7 += e7
+    jj += 8
+  }
+  while jj < n {
+    let e: f32 = exp_fast(sc[jj] - mx); p[jj] = e; s0 += e
+    jj += 1
+  }
+  let s: f32 = s0 + s1 + s2 + s3 + s4 + s5 + s6 + s7
   for j in 0..n { p[j] = p[j] / s }
 }
 
@@ -1694,31 +1717,34 @@ fn online_evict_step(keep: i32[EVPOL][EVSEQ], mass: f32[EVPOL][EVSEQ], q: f32[EV
       for j in 0..(t + 1) { km[j] = keep[pol, j] == 1 }
       km[t] = true
       let ms: f32 = 0.0
-      for j in 0..(t + 1) { if km[j] { ms += p[j] } }
+      for j in 0..(t + 1) { ms += p[j] * (km[j] ? 1.0 : 0.0) }
       mass[pol, t] = ms
       for j in 0..(t + 1) {
-        if km[j] { A[pol, j] += f64(p[j]) }
+        A[pol, j] += f64(p[j]) * (km[j] ? 1.0 : 0.0)
       }
-      for j in tw..(t + 1) { At[pol, j] += f64(p[j]) }
+      if pol == 2 {
+        for j in tw..(t + 1) { At[pol, j] += f64(p[j]) }
+      }
       for j in 0..(t + 1) {
         let rw: f64 = (j + EVRWIN >= t) ? 1.0 : 0.0
-        let sn: f64 = 4.5 * ((j < EVSINK) ? 1.0 : 0.0) + A[pol, j] + rw
-        if pol == 2 { sn += At[pol, j] }
-        if pol >= 3 {
-          A[pol, j] = A[pol, j] * ev_gamma(pol)
-          sn = 4.5 * ((j < EVSINK) ? 1.0 : 0.0) + A[pol, j]
-        }
-        s[j] = sn
+        s[j] = 4.5 * ((j < EVSINK) ? 1.0 : 0.0) + A[pol, j] + rw
+      }
+      if pol == 2 {
+        for j in 0..(t + 1) { s[j] += At[pol, j] }
+      }
+      if pol >= 3 {
+        for j in 0..(t + 1) { A[pol, j] = A[pol, j] * ev_gamma(pol) }
+        for j in 0..(t + 1) { s[j] = 4.5 * ((j < EVSINK) ? 1.0 : 0.0) + A[pol, j] }
       }
       let cnt: usize = 0
-      for j in 0..(t + 1) { if km[j] { cnt += 1 } }
+      for j in 0..(t + 1) { cnt += (km[j] ? 1 : 0) }
       if cnt > EVKEEP {
         for j in 0..(t + 1) { neg[j] = -s[j]; ts[j] = j }
         ev_sel(neg, ts, t + 1, EVKEEP - 1, 0)
         for j in 0..EVSEQ { km[j] = false }
         for z in 0..EVKEEP { km[usize(ts[z])] = true }
       }
-      for j in 0..EVSEQ { keep[pol, j] = km[j] ? 1 : 0 }
+      for j in 0..(t + 1) { keep[pol, j] = km[j] ? 1 : 0 }
     }
   }
 }
