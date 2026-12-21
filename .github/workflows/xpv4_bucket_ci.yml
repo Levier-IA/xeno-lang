@@ -1,0 +1,21 @@
+name: XPv4 Bucket-Factored CI
+
+on:
+  push:
+    paths:
+      - 'runtime/xl_v04_bucket_xpv4.h'
+      - 'tests/test_v04_bucket_xpv4.c'
+      - '.github/workflows/xpv4_bucket_ci.yml'
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: GCC ASan/UBSan
+        run: gcc -std=c99 -O1 -g -Wall -Wextra -fsanitize=address,undefined tests/test_v04_bucket_xpv4.c -lm -o test_gcc_san && ./test_gcc_san
+      - name: GCC O3
+        run: gcc -std=c99 -O3 -Wall -Wextra tests/test_v04_bucket_xpv4.c -lm -o test_gcc_o3 && ./test_gcc_o3
+      - name: Clang O3
+        run: clang -std=c99 -O3 -Wall -Wextra tests/test_v04_bucket_xpv4.c -lm -o test_clang_o3 && ./test_clang_o3
