@@ -1,9 +1,17 @@
+#if !defined(_WIN32)
 #define _POSIX_C_SOURCE 199309L
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
+#include <limits.h>
 #include <math.h>
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
 #include <time.h>
+#endif
 #include "../runtime/xl_v04_bucket_xpv4.h"
 
 static uint64_t rng_state = 0x9E3779B97F4A7C15ULL;
@@ -15,9 +23,17 @@ static uint32_t xorshift32(void) {
 }
 
 static double now_ns(void) {
+#if defined(_WIN32)
+    static LARGE_INTEGER freq;
+    LARGE_INTEGER cnt;
+    if (freq.QuadPart == 0) QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&cnt);
+    return (double)cnt.QuadPart * 1e9 / (double)freq.QuadPart;
+#else
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (double)ts.tv_sec * 1e9 + (double)ts.tv_nsec;
+#endif
 }
 
 static void build_meta_from_rows(
@@ -64,6 +80,10 @@ static void build_meta_from_rows(
 }
 
 int main(void) {
+    /* 0. ABI version check */
+    if (XL_V04_BUCKET_XPV4_ABI_VERSION != 0x00040101u) {
+        fprintf(stderr, "FAIL: unexpected ABI version\n"); return 1;
+    }
     /* 1. Adversarial edge cases for F_{2^61-1} */
     if (xl_mod61_from_i64(-(int64_t)XL_MERSENNE_61) != 0ULL) {
         fprintf(stderr, "FAIL: -P mod P != 0\n"); return 1;
