@@ -1748,3 +1748,44 @@ fn online_evict_step(keep: i32[EVPOL][EVSEQ], mass: f32[EVPOL][EVSEQ], q: f32[EV
     }
   }
 }
+
+// ---------------------------------------------------------------- #14 decode
+// J-10 stage O1+O2 standalone: residual-quantized lattice softmax.
+// s[b] bucket scores, f[c] code scores, h[b][c] occupancy counts (0 = absent).
+// stage O1: per-bucket exact max over present codes m_b = s[b] + max_c f[c];
+// survivor buckets m_b >= mref - 28 (e^-28 cutoff). stage O2: histogram terms
+// h*exp(s+f-mref) summed over survivor buckets only, lnZ = mref + log(terms).
+// Brute reference (cref) sums every pair unfiltered; parity |lnZ_xl-lnZ_c|<=1e-13
+// measures the cutoff error alone.
+const HQB: usize = 4096
+const HQC: usize = 256
+const HQM: f32 = 28.0
+
+@export
+fn decode_hist_softmax_f64(s: f32[HQB], f: f32[HQC], h: i32[HQB][HQC]) -> f64 {
+  let mref: f64 = -1.0e30
+  for b in 0..HQB {
+    for c in 0..HQC {
+      let v: f64 = f64(s[b]) + f64(f[c])
+      let t: f64 = h[b, c] > 0 ? v : -1.0e30
+      mref = fmax(mref, t)
+    }
+  }
+  let terms: f64 = 0.0
+  for b in 0..HQB {
+    let mb: f32 = s[b]
+    let bm: f32 = -1.0e30
+    for c in 0..HQC {
+      let fc: f32 = h[b, c] > 0 ? f[c] : -1.0e30
+      bm = fmax(bm, fc)
+    }
+    mb = mb + bm
+    if f64(mb) >= f64(mref) - f64(HQM) {
+      for c in 0..HQC {
+        let x: f64 = f64(s[b]) + f64(f[c]) - mref
+        terms += f64(h[b, c]) * exp(x)
+      }
+    }
+  }
+  return mref + log(terms)
+}

@@ -1433,3 +1433,21 @@ void cref_online_evict_step(int *keep, float *mass, float *q, float *k) {
     }
   }
 }
+
+/* #14 decode histogram softmax - brute-force FP64 reference (J-10 style):
+ * unfiltered sum over every present (bucket,code) pair, double exp/accumulate.
+ * Parity |xl - cref| <= 1e-13 then measures the e^-28 cutoff error alone. */
+#define HQB 4096
+#define HQC 256
+#define HQM 28.0
+double cref_decode_hist_softmax_f64(float *s, float *f, int *h) {
+  double mref = -1.0e30;
+  for (int b = 0; b < HQB; b++)
+    for (int c = 0; c < HQC; c++)
+      if (h[b * HQC + c] > 0) { double v = (double)s[b] + (double)f[c]; if (v > mref) mref = v; }
+  double terms = 0.0;
+  for (int b = 0; b < HQB; b++)
+    for (int c = 0; c < HQC; c++)
+      if (h[b * HQC + c] > 0) terms += (double)h[b * HQC + c] * exp((double)s[b] + (double)f[c] - mref);
+  return mref + log(terms);
+}

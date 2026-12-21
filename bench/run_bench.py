@@ -47,6 +47,7 @@ TOL = {
     "gqa_attention_f32": 1e-3, "fused_attn_kv_cache_f32": 1e-3,
     "rope_backward_f32": 1e-3, "int4_dequant_gemm_f32": 1e-4,
     "online_evict_step": 1e-4,
+    "decode_hist_softmax_f64": 1e-13,
 }
 DEFAULT_TOL = 1e-5  # FUNCTIONS_50.md: elementwise tolerance; overrides below
 # One kernel family instantiated at several shapes (issue #16). The shapes
@@ -110,6 +111,9 @@ POLICY: dict[str, dict[str, object]] = {
     # a softmax output (the reference indexes w1/w2/w3 by idx, so out-of-range
     # would be UB in both implementations and would not test anything)
     "moe_packed_f32": {"idx": "index:4", "gate": "prob"},
+    # #14: occupancy counts 0/1 with ~75% kept (sparse lattice), like a cache mask;
+    # bucket/code scores wide (±30) so the e^-28 cutoff actually prunes tail buckets
+    "decode_hist_softmax_f64": {"h": "mask", "s": "wide", "f": "wide"},
 }
 # Kernels that get the special-value verify pass (0, -0, inf, -inf, nan,
 # denormal). The set is narrowed per kernel when a value is undefined behaviour
@@ -121,7 +125,7 @@ SPECIAL_FINITE = {
     # result is UB or has no meaning in either implementation
     "argmax_f32", "top_k_f32", "top_p_f32", "multinomial_f32",
     "cross_entropy_f32", "xpv4_topk_f32", "int8_pack_f32",
-    "histogram_softmax_f32",
+    "histogram_softmax_f32", "decode_hist_softmax_f64",
     # -ffast-math implies -ffinite-math-only, so infinities are outside the
     # contract: inf*0 / inf-inf fold differently from the IEEE reference
     # (e.g. gelu(-inf) is -inf in XL but NaN in C, softmax(inf) is 1 vs NaN).
@@ -170,7 +174,7 @@ def special_level(name: str) -> int:
 MODE = {
     "uniform": 0, "positive": 1, "small": 2, "prob": 3, "gamma": 4,
     "beta": 5, "zero_blocks": 6, "logits": 7, "tiny_pos": 8, "bf16": 1,
-    "mask": 2,
+    "mask": 2, "wide": 9,
 }
 
 
@@ -261,6 +265,7 @@ static inline void init_f32(float *a, size_t n, uint64_t seed, int mode, int sp)
         case 6:  a[i] = ((i / 128) % 16 == 0) ? 0.0f : (float)(2.0 * u - 1.0); break;
         case 7:  a[i] = (float)(6.0 * u - 3.0); break;
         case 8:  a[i] = (float)(1e-4 * (0.5 + u)); break;
+        case 9:  a[i] = (float)(60.0 * u - 30.0); break;  /* wide dots: spread >> e^-28 cutoff */
         default: a[i] = (float)(2.0 * u - 1.0); break;
         }
     }
