@@ -33,10 +33,26 @@ from typing import Any, Optional
 import xlc
 
 WGSL_TYPE = {
-    "f32": "f32", "f64": "f32",
-    "i8": "i32", "i16": "i32", "i32": "i32", "i64": "i32",
-    "u8": "u32", "u16": "u32", "u32": "u32", "u64": "u32",
+    "f32": "f32",
+    "i8": "i32", "i16": "i32", "i32": "i32",
+    "u8": "u32", "u16": "u32", "u32": "u32",
     "usize": "u32", "bool": "bool", "void": "void",
+}
+
+_PURE_BUILTINS = {
+    "fabs", "abs", "fmax", "fmin", "sqrt", "exp", "log", "sin", "cos", "tan",
+    "tanh", "sinh", "cosh", "asin", "acos", "atan", "atan2", "floor", "ceil",
+    "round", "trunc", "pow", "exp_fast", "tanh_fast", "silu_fast", "gelu_fast",
+    "sigmoid_fast", "sigmoid", "mish", "mish_fast", "softplus", "softplus_fast",
+    "swiglu", "swiglu_fast", "normcdf", "normcdf_fast", "log_fast", "erf_fast",
+    "clamp", "select", "spear_fast_silu", "spear_fast_gelu",
+    "spear_fast_sigmoid", "spear_fast_tanh", "spear_fast_softplus",
+    "spear_fast_mish", "spear_fast_normcdf", "spear_fast_swiglu", "ternlog_u32",
+}
+
+_WGSL_MISSING_BUILTINS = {
+    "log_fast", "erf_fast", "softplus", "softplus_fast",
+    "normcdf", "normcdf_fast", "sinh", "cosh", "erff", "log1pf",
 }
 
 WGSL_WG = 64  # @workgroup_size
@@ -103,8 +119,12 @@ def _reads_of(node: xlc.Node, name: str) -> list[tuple[Optional[xlc.Node], str]]
         if isinstance(n, xlc.Index) and isinstance(n.base, xlc.Ident) and n.base.name == name:
             ix = n.indices[0] if len(n.indices) == 1 else None
             out.append((ix, _expr_key(ix)))
+            # Do not visit n.base again (that would look like a whole-array read).
+            stack.extend(n.indices)
+            continue
         if isinstance(n, xlc.Ident) and n.name == name:
             out.append((None, ""))
+            continue
         stack.extend(_children(n))
     return out
 
@@ -125,12 +145,62 @@ class ParMapper:
     """Mixin: classify the top-level loops of an @export kernel body."""
 
     prog: "xlc.Program"
+    ck: "xlc.Checker"
 
     def _user_fn(self, name: str) -> Optional["xlc.Fn"]:
         for d in self.prog.decls:
             if isinstance(d, xlc.Fn) and d.name == name and not d.extern:
                 return d
         return None
+
+    def _pos_const_int(self, e: xlc.Node) -> Optional[int]:
+        if isinstance(e, xlc.Num) and not xlc.num_is_float(e.raw):
+            v = int(e.raw, 0)
+            return v if v > 0 else None
+        if isinstance(e, xlc.Ident) and e.name in getattr(self, "ck", object()).__dict__.get("consts", {}):
+            v = self.ck.consts[e.name]
+            if isinstance(v, int) and not isinstance(v, bool) and v > 0:
+                return v
+        return None
+
+    def _is_loop_invariant_scalar(self, e: xlc.Node, lv: str, mutated: set[str]) -> bool:
+        if isinstance(e, xlc.Num):
+            return not xlc.num_is_float(e.raw)
+        if isinstance(e, xlc.Ident):
+            return e.name != lv and e.name not in mutated
+        if isinstance(e, xlc.Un) and e.op in ("+", "-"):
+            return self._is_loop_invariant_scalar(e.expr, lv, mutated)
+        if isinstance(e, xlc.Bin) and e.op in ("+", "-", "*"):
+            return (self._is_loop_invariant_scalar(e.left, lv, mutated)
+                    and self._is_loop_invariant_scalar(e.right, lv, mutated))
+        return False
+
+    def _is_injective_index(self, ix: xlc.Node, lv: str, mutated: set[str]) -> bool:
+        """True only if `ix` is provably affine-injective in loop variable `lv`."""
+        if lv in mutated:
+            return False
+        if isinstance(ix, xlc.Ident):
+            return ix.name == lv
+        if isinstance(ix, xlc.Bin):
+            if ix.op in ("+", "-"):
+                l_has = lv in _names_in(ix.left)
+                r_has = lv in _names_in(ix.right)
+                if l_has and not r_has:
+                    return (self._is_injective_index(ix.left, lv, mutated)
+                            and self._is_loop_invariant_scalar(ix.right, lv, mutated))
+                if ix.op == "+" and r_has and not l_has:
+                    return (self._is_injective_index(ix.right, lv, mutated)
+                            and self._is_loop_invariant_scalar(ix.left, lv, mutated))
+                return False
+            if ix.op == "*":
+                l_pos = self._pos_const_int(ix.left)
+                r_pos = self._pos_const_int(ix.right)
+                if l_pos is not None:
+                    return self._is_injective_index(ix.right, lv, mutated)
+                if r_pos is not None:
+                    return self._is_injective_index(ix.left, lv, mutated)
+                return False
+        return False
 
     def _fn_writes_params(self, fn: "xlc.Fn", seen: Optional[set[str]] = None) -> bool:
         seen = seen or set()
@@ -140,21 +210,36 @@ class ParMapper:
         params = {p.name for p in fn.params}
         hit = [False]
 
+        def visit_expr(e):
+            if isinstance(e, xlc.Call):
+                if e.name not in _PURE_BUILTINS:
+                    callee = self._user_fn(e.name)
+                    if callee is None or self._fn_writes_params(callee, seen):
+                        hit[0] = True
+            for ch in _children(e):
+                visit_expr(ch)
+
         def visit(s):
-            if isinstance(s, xlc.Assign):
+            if isinstance(s, xlc.Let) and s.expr is not None:
+                visit_expr(s.expr)
+            elif isinstance(s, xlc.Assign):
                 t = s.target
                 if isinstance(t, xlc.Ident) and t.name in params:
                     hit[0] = True
                 if isinstance(t, xlc.Index) and isinstance(t.base, xlc.Ident) and t.base.name in params:
                     hit[0] = True
+                visit_expr(s.expr)
+            elif isinstance(s, xlc.ExprStmt):
+                visit_expr(s.expr)
+            elif isinstance(s, xlc.Return) and s.expr is not None:
+                visit_expr(s.expr)
             elif isinstance(s, xlc.Call):
-                callee = self._user_fn(s.name)
-                if callee is not None and self._fn_writes_params(callee, seen):
-                    hit[0] = True
+                visit_expr(s)
             elif isinstance(s, (xlc.For, xlc.While)):
                 for x in _stmts(s.body):
                     visit(x)
             elif isinstance(s, xlc.If):
+                visit_expr(s.cond)
                 for x in _stmts(s.then):
                     visit(x)
                 if isinstance(s.otherwise, xlc.If):
@@ -167,39 +252,61 @@ class ParMapper:
         return hit[0]
 
     def _call_is_pure(self, name: str) -> bool:
+        if name in _PURE_BUILTINS:
+            return True
         fn = self._user_fn(name)
-        return True if fn is None else not self._fn_writes_params(fn)
+        if fn is None:
+            return False  # unknown / extern function: assume impure
+        return not self._fn_writes_params(fn)
 
     def classify_loop(self, loop: "xlc.For", types: dict[str, "xlc.Type"]) -> Optional[ParInfo]:
         """Return a ParInfo if the loop is provably parallel, else None."""
         lv = loop.var
         local: set[str] = set()
+        mutated: set[str] = set()
         acc_updates: dict[str, list[tuple[xlc.Assign, Optional[xlc.If]]]] = {}
+        write_nodes: list[tuple[str, Optional[xlc.Node]]] = []
         writes: dict[str, list[str]] = {}          # array -> index keys
         bad = [False]
+
+        def check_calls(e: Optional[xlc.Node]) -> None:
+            if e is None:
+                return
+            stack = [e]
+            while stack:
+                n = stack.pop()
+                if isinstance(n, xlc.Call) and not self._call_is_pure(n.name):
+                    bad[0] = True
+                stack.extend(_children(n))
 
         def visit(s, guard=None):
             if isinstance(s, xlc.Let):
                 local.add(s.name)
+                check_calls(s.expr)
             elif isinstance(s, xlc.Assign):
+                check_calls(s.expr)
                 t = s.target
                 if isinstance(t, xlc.Ident):
+                    mutated.add(t.name)
                     if t.name in local:
                         return
                     acc_updates.setdefault(t.name, []).append((s, guard))
                 elif isinstance(t, xlc.Index) and isinstance(t.base, xlc.Ident):
+                    check_calls(t)
                     ix = t.indices[0] if len(t.indices) == 1 else None
-                    if lv not in _names_in(ix):
-                        bad[0] = True
-                        return
+                    write_nodes.append((t.base.name, ix))
                     writes.setdefault(t.base.name, []).append(_expr_key(ix))
                 else:
                     bad[0] = True
             elif isinstance(s, xlc.Return):
                 bad[0] = True
+            elif isinstance(s, xlc.ExprStmt):
+                check_calls(s.expr)
             elif isinstance(s, xlc.Call):
                 if not self._call_is_pure(s.name):
                     bad[0] = True
+            elif isinstance(s, xlc.If):
+                check_calls(s.cond)
 
         def visit_block(stmts, guard=None):
             for s in _stmts(stmts):
@@ -219,16 +326,26 @@ class ParMapper:
         if bad[0]:
             return None
 
-        # read-after-write across iterations is only allowed at the same index
+        # Every indexed write must be provably affine-injective in `lv`.
+        for _, ix in write_nodes:
+            if ix is None or not self._is_injective_index(ix, lv, mutated):
+                return None
+
+        # Read-after-write across iterations is only allowed at the exact same index;
+        # whole-array references (`ix is None`) are rejected conservatively.
         for name, wkeys in writes.items():
             for ix, key in _reads_of(loop.body, name):
-                if ix is not None and key not in wkeys:
+                if ix is None or key not in wkeys:
                     return None
 
+        # Also disallow aliasing writes if an array param or local alias overlaps.
+        kparams = getattr(self, "_kernel_params", set())
         if not acc_updates and writes:
             return ParInfo("elementwise", loop)
         if len(acc_updates) == 1 and not writes:
             acc, updates = next(iter(acc_updates.items()))
+            if acc in kparams:
+                return None
             op = self._reduction_op(acc, updates)
             if op is not None:
                 return ParInfo("reduction", loop, acc, op, types.get(acc))
@@ -265,6 +382,7 @@ class ParMapper:
 
     def _kernel_plan(self, body, env: dict[str, "xlc.Type"]) -> tuple[bool, str]:
         """(parallelizable, reason) for a whole @export kernel body."""
+        self._kernel_params = set(env.keys())
         for s in _stmts(body):
             if isinstance(s, xlc.For):
                 if self.classify_loop(s, env) is None:
@@ -299,6 +417,7 @@ class WGSLCodegen(ParMapper, xlc.Codegen):
             "fn xl_silu(x: f32) -> f32 { return x / (1.0 + exp(-clamp(x, -87.0, 88.0))); }",
             "fn xl_gelu(x: f32) -> f32 { let u = 0.7978845608 * (x + 0.044715 * x * x * x); return 0.5 * x * (1.0 + tanh(clamp(u, -15.0, 15.0))); }",
             "fn xl_mish(x: f32) -> f32 { let sp = select(log(1.0 + exp(x)), x, x > 30.0); return x * tanh(sp); }",
+            "fn xl_ternlog_u32(a: u32, b: u32, c: u32, imm8: u32) -> u32 { let na = ~a; let nb = ~b; let nc = ~c; var r = 0u; r |= (na & nb & nc) & (0u - ((imm8 >> 0u) & 1u)); r |= (na & nb & c) & (0u - ((imm8 >> 1u) & 1u)); r |= (na & b & nc) & (0u - ((imm8 >> 2u) & 1u)); r |= (na & b & c) & (0u - ((imm8 >> 3u) & 1u)); r |= (a & nb & nc) & (0u - ((imm8 >> 4u) & 1u)); r |= (a & nb & c) & (0u - ((imm8 >> 5u) & 1u)); r |= (a & b & nc) & (0u - ((imm8 >> 6u) & 1u)); r |= (a & b & c) & (0u - ((imm8 >> 7u) & 1u)); return r; }",
             "fn xl_spear_fast_silu(x: f32) -> f32 { return 1.016356 * max(0.0, x) - 0.1584898; }",
             "fn xl_spear_fast_gelu(x: f32) -> f32 { return 1.0107188 * max(0.0, x) - 0.0576841; }",
             "fn xl_spear_fast_sigmoid(x: f32) -> f32 { return 0.619014 * x / (1.369594 + abs(x)) + 0.5; }",
@@ -567,6 +686,12 @@ class WGSLCodegen(ParMapper, xlc.Codegen):
                 return f"xl_{n}({args[0]})"
             if n == "select":
                 return f"select({args[2]}, {args[1]}, {args[0]})"
+            if n == "ternlog_u32":
+                return f"xl_ternlog_u32(u32({args[0]}), u32({args[1]}), u32({args[2]}), u32({args[3]}))"
+            if n in _WGSL_MISSING_BUILTINS:
+                raise xlc.XLError(f"wgsl target: builtin {n!r} is not implemented for WGSL")
+            if self._user_fn(n) is not None:
+                raise xlc.XLError(f"wgsl target: call to non-@export helper {n!r} is not supported (helpers are not emitted)")
             return f"{n}({', '.join(args)})"
         raise xlc.XLError(f"wgsl target: unhandled expr {type(e).__name__}")
 
@@ -639,10 +764,10 @@ class CUDACodegen(ParMapper, xlc.Codegen):
             "static __device__ __forceinline__ float xl_sigmoid_fast(float x) { return 1.0f / (1.0f + expf(-x)); }",
             "static __device__ __forceinline__ float xl_silu_fast(float x) { return x / (1.0f + expf(-x)); }",
             "static __device__ __forceinline__ float xl_gelu_fast(float x) { return 0.5f * x * (1.0f + tanhf(0.7978845608f * (x + 0.044715f * x * x * x))); }",
-            "static __device__ __forceinline__ float xl_mish(float x) { float sp = log1pf(expf(x)); return x * tanhf(sp); }",
-            "static __device__ __forceinline__ float xl_mish_fast(float x) { return xl_mish(x); }",
             "static __device__ __forceinline__ float xl_softplus(float x) { float ax = fabsf(x); return fmaxf(x, 0.0f) + log1pf(expf(-ax)); }",
             "static __device__ __forceinline__ float xl_softplus_fast(float x) { return xl_softplus(x); }",
+            "static __device__ __forceinline__ float xl_mish(float x) { return x * tanhf(xl_softplus(x)); }",
+            "static __device__ __forceinline__ float xl_mish_fast(float x) { return xl_mish(x); }",
             "static __device__ __forceinline__ float xl_swiglu(float g, float u) { return u * xl_silu_fast(g); }",
             "static __device__ __forceinline__ float xl_swiglu_fast(float g, float u) { return xl_swiglu(g, u); }",
             "static __device__ __forceinline__ float xl_normcdf(float x) { return 0.5f * (1.0f + erff(x * 0.7071067811865476f)); }",
@@ -657,6 +782,28 @@ class CUDACodegen(ParMapper, xlc.Codegen):
             "static __device__ __forceinline__ float xl_spear_fast_mish(float x) { return 1.0300377f * fmaxf(0.0f, x) - 0.1372095f; }",
             "static __device__ __forceinline__ float xl_spear_fast_normcdf(float x) { return 0.598605f * x / (0.745251f + fabsf(x)) + 0.5f; }",
             "static __device__ __forceinline__ float xl_spear_fast_swiglu(float g, float u) { return u * (1.020356f * fmaxf(0.0f, g) - 0.198136f); }",
+            "static __device__ __forceinline__ uint32_t xl_ternlog_u32(uint32_t a, uint32_t b, uint32_t c, uint32_t imm8) {",
+            "  uint32_t na = ~a, nb = ~b, nc = ~c, r = 0u;",
+            "  r |= (na & nb & nc) & (0u - ((imm8 >> 0) & 1u));",
+            "  r |= (na & nb &  c) & (0u - ((imm8 >> 1) & 1u));",
+            "  r |= (na &  b & nc) & (0u - ((imm8 >> 2) & 1u));",
+            "  r |= (na &  b &  c) & (0u - ((imm8 >> 3) & 1u));",
+            "  r |= ( a & nb & nc) & (0u - ((imm8 >> 4) & 1u));",
+            "  r |= ( a & nb &  c) & (0u - ((imm8 >> 5) & 1u));",
+            "  r |= ( a &  b & nc) & (0u - ((imm8 >> 6) & 1u));",
+            "  r |= ( a &  b &  c) & (0u - ((imm8 >> 7) & 1u));",
+            "  return r;",
+            "}",
+            "template <int IMM>",
+            "static __device__ __forceinline__ uint32_t xl_ternlog_u32_imm(uint32_t a, uint32_t b, uint32_t c) {",
+            "#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 500",
+            "  uint32_t r;",
+            '  asm("lop3.b32 %0, %1, %2, %3, %4;" : "=r"(r) : "r"(a), "r"(b), "r"(c), "n"(IMM));',
+            "  return r;",
+            "#else",
+            "  return xl_ternlog_u32(a, b, c, (uint32_t)IMM);",
+            "#endif",
+            "}",
             "#endif",
             "",
         ]
@@ -790,6 +937,16 @@ class CUDACodegen(ParMapper, xlc.Codegen):
             name = getattr(self, "_ren", {}).get(e.name, e.name)
             if name != e.name:
                 return name
+        if isinstance(e, xlc.Call) and e.name == "ternlog_u32" and len(e.args) == 4:
+            a, b, c, imm = (self.expr(e.args[0]), self.expr(e.args[1]),
+                            self.expr(e.args[2]), e.args[3])
+            if isinstance(imm, xlc.Num) and not xlc.num_is_float(imm.raw):
+                val = int(imm.raw, 0)
+                if 0 <= val <= 255:
+                    return (f"xl_ternlog_u32_imm<{val}>((uint32_t)({a}), "
+                            f"(uint32_t)({b}), (uint32_t)({c}))")
+            return (f"xl_ternlog_u32((uint32_t)({a}), (uint32_t)({b}), "
+                    f"(uint32_t)({c}), (uint32_t)({self.expr(imm)}))")
         return xlc.Codegen.expr(self, e)
 
 
@@ -901,26 +1058,7 @@ def emit_wgsl_reduce2pass(op: str = "sum", kernel_prefix: str = "xl_reduce2pass"
 
 # --------------------------------------------------------------------------
 
-def compile_gpu_source(
-    src: str,
-    target: str = "wgsl",
-    host: bool = False,
-    reduce2pass: Optional[str] = None,
-) -> tuple[str, list[dict[str, Any]]]:
-    prog = xlc.Parser(xlc.lex(src)).parse()
-    ck = xlc.Checker(prog)
-    ck.check()
-    if target == "wgsl":
-        cg: xlc.Codegen = WGSLCodegen(prog, ck)
-    elif target == "cuda":
-        cg = CUDACodegen(prog, ck)
-        cg.host = host
-    else:
-        raise xlc.XLError(f"unknown GPU target {target!r} (expected 'wgsl' or 'cuda')")
-    code = cg.generate()
-    if reduce2pass:
-        r2p = emit_cuda_reduce2pass(reduce2pass) if target == "cuda" else emit_wgsl_reduce2pass(reduce2pass)
-        code = code + "\n" + r2p
+def _build_gpu_manifest(prog: "xlc.Program", ck: "xlc.Checker", target: str) -> list[dict[str, Any]]:
     manifest = []
     for d in prog.decls:
         if isinstance(d, xlc.Fn) and "export" in d.attrs and not d.generics:
@@ -936,6 +1074,62 @@ def compile_gpu_source(
                     for n, t in params
                 ],
             })
+    return manifest
+
+
+def compile_gpu_source(
+    src: str = "",
+    target: str = "wgsl",
+    host: bool = False,
+    reduce2pass: Optional[str] = None,
+    path: Optional[str] = None,
+    source_dir: Optional[str] = None,
+) -> tuple[str, list[dict[str, Any]]]:
+    sources: dict[str, str] = {}
+    if path is not None:
+        prog = xlc.load_modules(path, sources)
+    else:
+        parsed = xlc.Parser(xlc.lex(src)).parse()
+        imports = [d for d in parsed.decls if isinstance(d, xlc.Import)]
+        if imports:
+            if source_dir is None:
+                imp = imports[0]
+                raise xlc.XLError(
+                    "import needs a file to resolve against: pass path=... or source_dir=...",
+                    imp.line, imp.col,
+                )
+            import os
+            decls: list[Any] = []
+            seen_files: set[str] = set()
+            for imp in imports:
+                mod_path = os.path.normpath(os.path.join(source_dir, imp.name + ".xl"))
+                mod_sources: dict[str, str] = {}
+                mod_prog = xlc.load_modules(mod_path, mod_sources)
+                for md in mod_prog.decls:
+                    f_key = os.path.normcase(os.path.abspath(md.file)) if getattr(md, "file", None) else None
+                    if f_key is not None and f_key in seen_files:
+                        continue
+                    decls.append(md)
+                for p in mod_sources:
+                    seen_files.add(os.path.normcase(os.path.abspath(p)))
+            decls.extend(d for d in parsed.decls if not isinstance(d, xlc.Import))
+            prog = xlc.Program(decls)
+        else:
+            prog = parsed
+    ck = xlc.Checker(prog)
+    ck.check()
+    if target == "wgsl":
+        cg: xlc.Codegen = WGSLCodegen(prog, ck)
+    elif target == "cuda":
+        cg = CUDACodegen(prog, ck)
+        cg.host = host
+    else:
+        raise xlc.XLError(f"unknown GPU target {target!r} (expected 'wgsl' or 'cuda')")
+    code = cg.generate()
+    if reduce2pass:
+        r2p = emit_cuda_reduce2pass(reduce2pass) if target == "cuda" else emit_wgsl_reduce2pass(reduce2pass)
+        code = code + "\n" + r2p
+    manifest = _build_gpu_manifest(prog, ck, target)
     return code, manifest
 
 
@@ -950,23 +1144,16 @@ def main(argv: list[str]) -> int:
                     help="also emit 2-pass cross-workgroup reduction kernels (issue #38)")
     ap.add_argument("--manifest")
     args = ap.parse_args(argv)
-    sources: dict[str, str] = {}
-    prog = xlc.load_modules(args.input, sources)
-    ck = xlc.Checker(prog)
-    ck.check()
-    cg: xlc.Codegen = WGSLCodegen(prog, ck) if args.target == "wgsl" else CUDACodegen(prog, ck)
-    if args.host:
-        if args.target != "cuda":
-            raise xlc.XLError("--host is implemented for the cuda target only (the WebGPU host side would be JavaScript)")
-        cg.host = True
-    code = cg.generate()
-    if args.reduce2pass:
-        code = code + "\n" + (emit_cuda_reduce2pass(args.reduce2pass) if args.target == "cuda" else emit_wgsl_reduce2pass(args.reduce2pass))
+    if args.host and args.target != "cuda":
+        raise xlc.XLError("--host is implemented for the cuda target only (the WebGPU host side would be JavaScript)")
+    code, manifest = compile_gpu_source(
+        target=args.target, host=args.host, reduce2pass=args.reduce2pass, path=args.input
+    )
     with open(args.output, "w", encoding="utf-8") as f:
         f.write(code)
     if args.manifest:
         with open(args.manifest, "w", encoding="utf-8") as f:
-            json.dump({"target": args.target, "output": args.output}, f, indent=2)
+            json.dump({"target": args.target, "output": args.output, "kernels": manifest}, f, indent=2)
     print(f"xlc_gpu: {args.input} -> {args.output} [{args.target}]")
     return 0
 

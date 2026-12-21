@@ -22,6 +22,55 @@ from typing import Any, Optional
 # Single source of truth for the release; pyproject reads it via attr.
 __version__ = "1.4.2"
 
+
+def default_simd_flags() -> list[str]:
+    """Return compiler SIMD flags supported by the current host CPU.
+
+    Avoids hardcoding `-mavx2 -mfma` on ARM64 or older x86_64 hosts; callers
+    can override with `XL_AVX2=1` or `XL_AVX2=0`.
+    """
+    env = os.environ.get("XL_AVX2")
+    if env == "0":
+        return []
+    import platform
+    if platform.machine().lower() not in ("x86_64", "amd64", "x64"):
+        return []
+    if env == "1":
+        return ["-mavx2", "-mfma"]
+    if sys.platform.startswith("linux"):
+        try:
+            with open("/proc/cpuinfo", encoding="utf-8", errors="ignore") as fh:
+                for line in fh:
+                    if line.startswith("flags"):
+                        toks = set(line.split(":", 1)[1].split())
+                        out = []
+                        if "avx2" in toks:
+                            out.append("-mavx2")
+                        if "fma" in toks:
+                            out.append("-mfma")
+                        return out
+        except OSError:
+            return []
+        return []
+    if sys.platform == "darwin":
+        import subprocess
+        try:
+            r = subprocess.run(["sysctl", "-n", "machdep.cpu.leaf7_features"],
+                               capture_output=True, text=True, timeout=2)
+            toks = set(r.stdout.upper().split())
+            return ["-mavx2", "-mfma"] if "AVX2" in toks else []
+        except (OSError, subprocess.SubprocessError):
+            return []
+    if os.name == "nt":
+        try:
+            import ctypes
+            # PF_AVX2_INSTRUCTIONS_AVAILABLE == 40
+            if ctypes.windll.kernel32.IsProcessorFeaturePresent(40):
+                return ["-mavx2", "-mfma"]
+        except (AttributeError, OSError):
+            pass
+    return []
+
 # --------------------------------------------------------------------------
 # Lexer
 # --------------------------------------------------------------------------
@@ -827,7 +876,7 @@ HEAP_FNS = {"alloc", "free"}
 # Names a user function cannot take: they would collide with runtime symbols.
 RESERVED_FNS = MATH1 | MATH2 | MATH3 | SPEAR1 | SPEAR2 | FAST1 | FAST2 | STR_FNS | HEAP_FNS | {
     "min", "max", "select", "bits_f32", "from_bits_f32", "lcg_next", "popcount",
-    "print", "newline",
+    "ternlog_u32", "print", "newline",
 }
 
 
@@ -1603,6 +1652,14 @@ class Checker:
                 raise XLError("popcount: expected 1 arg")
             self.scalar(e.args[0], env, "popcount")
             return Type("i32")
+        if e.name == "ternlog_u32":
+            if n != 4:
+                raise XLError("ternlog_u32: expected 4 args (a, b, c, imm8)")
+            for arg in e.args:
+                at = self.scalar(arg, env, "ternlog_u32")
+                if is_float(at):
+                    raise XLError(f"ternlog_u32: expected integer scalar, got {at}")
+            return Type("u32")
         if e.name == "print":
             if n != 1:
                 raise XLError("print: expected 1 arg")
@@ -3116,6 +3173,9 @@ class Codegen:
             return f"xl_lcg_next({args[0]})"
         if n == "popcount":
             return f"xl_popcount({args[0]})"
+        if n == "ternlog_u32":
+            return (f"xl_ternlog_u32((uint32_t)({args[0]}), (uint32_t)({args[1]}), "
+                    f"(uint32_t)({args[2]}), (uint32_t)({args[3]}))")
         if n == "print":
             t = e.args[0].ty
             a = args[0]
@@ -3297,11 +3357,15 @@ def main(argv: Optional[list[str]] = None) -> int:
     except Exception as ex:  # never leak a traceback on bad input
         print(f"xlc: internal error: {type(ex).__name__}: {ex}", file=sys.stderr)
         return 2
-    with open(args.output, "w", encoding="utf-8") as f:
-        f.write(code)
-    if args.manifest:
-        with open(args.manifest, "w", encoding="utf-8") as f:
-            json.dump(manifest, f, indent=2)
+    try:
+        with open(args.output, "w", encoding="utf-8") as f:
+            f.write(code)
+        if args.manifest:
+            with open(args.manifest, "w", encoding="utf-8") as f:
+                json.dump(manifest, f, indent=2)
+    except OSError as ex:
+        print(f"xlc: error: {ex}", file=sys.stderr)
+        return 1
     print(f"xlc: {args.input} -> {args.output} ({len(manifest)} exported kernels)")
     return 0
 
