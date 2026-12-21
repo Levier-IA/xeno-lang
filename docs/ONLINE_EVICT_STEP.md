@@ -25,3 +25,11 @@ suite CI: run_bench builds every kernel, verify parity vs cref, short timing.
 Residual risk: numpy-version tie-break drift on future reruns of the Python
 harness; policy ranking deltas below 4e-4 mean retained mass on the affected
 head/policy pair only.
+
+Gate runs (bahira/xeno-lang CI): 50772906826 parity failures 0, row
+online_evict_step XL 88.7ms / C -O2 129.3ms (1.46x) / c_eq 67.7ms (0.76x);
+after perf commits 9a37f79/9ca4245 run 50775350851 parity failures 0,
+max_rel 2.31e-6 PASS, row XL 70.7ms / C -O2 124.8ms (1.77x) / c_eq 56.5ms
+(0.80x) - beats C -O2, tie/slightly under equal-flags C; the sweep acceleration
+vs the numpy harness stays 6.3x per head locally (0.56s python ref_head vs
+88ms kernel, before micro-opts).
