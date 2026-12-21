@@ -1704,6 +1704,7 @@ fn online_evict_step(keep: i32[EVPOL][EVSEQ], mass: f32[EVPOL][EVSEQ], q: f32[EV
     for j in 0..EVSEQ { A[pol, j] = 0.0; At[pol, j] = 0.0; keep[pol, j] = 0; mass[pol, j] = 0.0 }
     for j in 0..EVSINK { keep[pol, j] = 1 }
   }
+  for j in 0..EVSEQ { km[j] = false }
   for t in half..EVSEQ {
     for j in 0..(t + 1) {
       let acc: f32 = 0.0
@@ -1713,7 +1714,6 @@ fn online_evict_step(keep: i32[EVPOL][EVSEQ], mass: f32[EVPOL][EVSEQ], q: f32[EV
     ev_softmax(p, sc, t + 1)
     let tw: usize = t > EVTAIL ? (t - EVTAIL) : 0
     for pol in 0..EVPOL {
-      for j in 0..EVSEQ { km[j] = false }
       for j in 0..(t + 1) { km[j] = keep[pol, j] == 1 }
       km[t] = true
       let ms: f32 = 0.0
