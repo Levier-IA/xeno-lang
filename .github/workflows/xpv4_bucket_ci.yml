@@ -13,11 +13,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: GCC ASan/UBSan (D=64 scalar)
-        run: gcc -std=c99 -O1 -g -Wall -Wextra -fsanitize=address,undefined tests/test_v04_bucket_xpv4.c -lm -o test_gcc_san && ./test_gcc_san
-      - name: GCC O3 AVX2 (D=64)
-        run: gcc -std=c99 -O3 -mavx2 -Wall -Wextra tests/test_v04_bucket_xpv4.c -lm -o test_gcc_avx2 && ./test_gcc_avx2
-      - name: GCC O3 AVX2 (D=128)
-        run: gcc -std=c99 -O3 -mavx2 -DXL_XPV4_D=128 -Wall -Wextra tests/test_v04_bucket_xpv4.c -lm -o test_gcc_d128 && ./test_gcc_d128
-      - name: Clang O3 AVX2 (D=64)
-        run: clang -std=c99 -O3 -mavx2 -Wall -Wextra tests/test_v04_bucket_xpv4.c -lm -o test_clang_avx2 && ./test_clang_avx2
+      - name: GCC ASan/UBSan (D=64 scalar, -Werror)
+        run: gcc -std=c99 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined tests/test_v04_bucket_xpv4.c -lm -o test_gcc_san && ./test_gcc_san
+      - name: GCC Portable ISO C99 mod61 (D=64, -Werror)
+        run: gcc -std=c99 -O3 -DXL_FORCE_PORTABLE_MOD61 -Wall -Wextra -Werror tests/test_v04_bucket_xpv4.c -lm -o test_gcc_p61 && ./test_gcc_p61
+      - name: GCC O3 AVX2 (D=64, -Werror)
+        run: gcc -std=c99 -O3 -mavx2 -Wall -Wextra -Werror tests/test_v04_bucket_xpv4.c -lm -o test_gcc_avx2 && ./test_gcc_avx2 | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: GCC O3 AVX2 (D=128, -Werror)
+        run: gcc -std=c99 -O3 -mavx2 -DXL_XPV4_D=128 -Wall -Wextra -Werror tests/test_v04_bucket_xpv4.c -lm -o test_gcc_d128 && ./test_gcc_d128 | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Clang O3 AVX2 (D=64, -Werror)
+        run: clang -std=c99 -O3 -mavx2 -Wall -Wextra -Werror tests/test_v04_bucket_xpv4.c -lm -o test_clang_avx2 && ./test_clang_avx2 | tee -a "$GITHUB_STEP_SUMMARY"
