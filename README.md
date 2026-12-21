@@ -6,8 +6,8 @@
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 [![PyPI](https://img.shields.io/pypi/v/xl-lang.svg)](https://pypi.org/project/xl-lang/)
 [![C99](https://img.shields.io/badge/output-C99-lightgrey.svg)](#)
-[![kernels](https://img.shields.io/badge/benchmark-77%20kernels-brightgreen.svg)](https://github.com/bahira/xeno-lang/blob/main/bench/kernels.xl)
-[![parity](https://img.shields.io/badge/parity-77%2F77-brightgreen.svg)](https://github.com/bahira/xeno-lang/blob/main/docs/RESULTS_50.md)
+[![kernels](https://img.shields.io/badge/benchmark-79%20kernels-brightgreen.svg)](https://github.com/bahira/xeno-lang/blob/main/bench/kernels.xl)
+[![parity](https://img.shields.io/badge/parity-79%2F79-brightgreen.svg)](https://github.com/bahira/xeno-lang/blob/main/docs/ci/ci_results_run50789043063_bb5cf07.md)
 [![GPU](https://img.shields.io/badge/GPU-CUDA%20%2B%20WGSL-76b900.svg)](https://github.com/bahira/xeno-lang/blob/main/docs/v1.0/T4_GPU_RUN.md)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-Sponsor-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/bahira)
 
@@ -16,7 +16,7 @@
 </p>
 
 A small, statically shaped, AI-native language that compiles to C99.
-This is **v1.4.2**: a real compiler and runtime, a 77-kernel parity/benchmark suite, CUDA / WGSL code generation, and a tiny decoder-only Transformer with incremental K/V-cache inference. GPU execution measurements are documented separately with their hardware and verification limits.
+This is **v1.4.2**: a real compiler and runtime, a 79-kernel parity/benchmark suite (77 archived kernels plus `online_evict_step` and `decode_hist_softmax_f64`), CUDA / WGSL code generation, and a tiny decoder-only Transformer with incremental K/V-cache inference. GPU execution measurements are documented separately with their hardware and verification limits.
 
 ## Quick start
 
@@ -51,9 +51,9 @@ Every number below comes from the latest full run (`docs/RESULTS_50.md`, regener
 
 | Metric | Value |
 |---|---|
-| Benchmark kernels | **77** |
-| Parity failures (XL vs the C reference) | **0** |
-| Special-value parity failures | **0** (over 49 float kernels) |
+| Benchmark kernels | **79** (77 archived + `online_evict_step` + `decode_hist_softmax_f64`) |
+| Parity failures (XL vs the C reference) | **0** (79/79 rows, run `50789043063`) |
+| Special-value parity failures | **0** (over 50 float kernels, run `50789043063`) |
 | Compiler tests | **65**, all green |
 | Speedup vs C `-O2` (geomean) | **5.69x** (75/77 win) |
 | Speedup vs C at the *same* flags (geomean) | **1.61x** (54/77 win) |
@@ -62,7 +62,7 @@ Every number below comes from the latest full run (`docs/RESULTS_50.md`, regener
 | Speedup vs C native control (geomean) | **5.90x** (77/77 win) |
 | Median run-to-run spread | **3%** on the GitHub runner (3 rounds) |
 
-The run behind these numbers comes directly from GitHub Actions (`Full Kernel Benchmark #49662063428`, commit `c9dc85f`, `ubuntu-latest`, 4 vCPUs, `gcc 15.2.0`), not a local laptop: [`docs/RESULTS_50.md`](https://github.com/bahira/xeno-lang/blob/main/docs/RESULTS_50.md) archives the complete 77-kernel table (`fp8_dequant_f32` **30.46x**, `top_k_f32` **7.10x**, `sparse_loco_f32` **7.06x**, `top_k16_f32` **6.83x**, `bf16_unpack_f32` **1.00x** / `5.69x` vs native). The asm subset is 3 kernels: treat its ratio as indicative, not a claim.
+The run behind these numbers comes directly from GitHub Actions (`Full Kernel Benchmark #49662063428`, commit `c9dc85f`, `ubuntu-latest`, 4 vCPUs, `gcc 15.2.0`), not a local laptop: [`docs/RESULTS_50.md`](https://github.com/bahira/xeno-lang/blob/main/docs/RESULTS_50.md) archives the complete 77-kernel table (`fp8_dequant_f32` **30.46x**, `top_k_f32` **7.10x`, `sparse_loco_f32` **7.06x**, `top_k16_f32` **6.83x**, `bf16_unpack_f32` **1.00x** / `5.69x` vs native). The asm subset is 3 kernels: treat its ratio as indicative, not a claim. The speed rows above stay tied to that archived 77-kernel run; the 79-kernel suite re-verified parity on run **50789043063** (commit `bb5cf07`): 79/79 rows PASS, special-value failures 0 over 50 float kernels, archived verbatim in [`docs/ci/ci_results_run50789043063_bb5cf07.md`](https://github.com/bahira/xeno-lang/blob/main/docs/ci/ci_results_run50789043063_bb5cf07.md) - that run's geomean vs C `-O2` is **4.94x** (74/79 wins > 1.05x) on a loaded runner, not comparable to the archived table's runner.
 
 See [`docs/RESULTS_50.md`](https://github.com/bahira/xeno-lang/blob/main/docs/RESULTS_50.md), [`docs/ci/2026-12-15_RUNS.md`](https://github.com/bahira/xeno-lang/blob/main/docs/ci/2026-12-15_RUNS.md), [`docs/XPv4_CONTEXT.md`](https://github.com/bahira/xeno-lang/blob/main/docs/XPv4_CONTEXT.md), and the [Interactive Showcase](https://bahira.github.io/xeno-lang/) for full leaderboards, XPv4 retrieval benchmarks, and reproducibility instructions.
 
