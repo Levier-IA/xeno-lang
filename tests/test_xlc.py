@@ -2,6 +2,7 @@
 """Compiler tests for XL v0.1. Run: python xeno-lang/tests/test_xlc.py"""
 import os
 import json
+import platform
 import subprocess
 import sys
 import tempfile
@@ -10,6 +11,8 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
+
+IS_X86_64 = platform.machine().lower() in ("x86_64", "amd64")
 
 import xlc  # noqa: E402
 
@@ -339,8 +342,9 @@ fn sum_n(n_val: usize) -> usize {
         # strict-only assertions are compiled out, the fast-math-safe ones run
         with tempfile.TemporaryDirectory() as d:
             exe = os.path.join(d, "rtf.exe" if os.name == "nt" else "rtf")
+            simd_flags = ["-mavx2", "-mfma"] if IS_X86_64 else []
             r = subprocess.run(
-                ["gcc", "-std=c11", "-O3", "-mavx2", "-mfma", "-ffast-math",
+                ["gcc", "-std=c11", "-O3", *simd_flags, "-ffast-math",
                  "-Wall", "-Wextra", "-Werror",
                  "-I", os.path.join(ROOT, "runtime"),
                  os.path.join(HERE, "test_runtime.c"), "-lm", "-o", exe],
@@ -582,6 +586,7 @@ int main(void) {
                          "    return nope\n"
                          "           ^\n")
 
+    @unittest.skipUnless(IS_X86_64, "bench/asm_kernels.c contains x86-64 AVX2 inline assembly")
     def test_asm_subset_matches_c(self):
         with tempfile.TemporaryDirectory() as d:
             exe = os.path.join(d, "asm.exe" if os.name == "nt" else "asm")
