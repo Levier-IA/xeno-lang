@@ -1,32 +1,22 @@
 # CI proof - latest run of every workflow
 
-Snapshot 2026-12-16 00:17 (local time), HEAD `c9dc85f` on `main`.
+Snapshot 2026-12-21 16:51 (local time), HEAD `dbfb2c1` on `main`.
 Every row is a real GitHub Actions run of this repository, read from the API when this page was generated; nothing is typed by hand.
 Regenerate with `python docs/ci_runs.py` (needs `gh`).
 
 | Workflow | Result | Trigger | Commit | Elapsed | Run |
 |---|---|---|---|---|---|
-| Full Kernel Benchmark | [PASS] | workflow_dispatch | `c9dc85f` | 1m16s | [49662063428](https://github.com/bahira/xeno-lang/actions/runs/49662063428) |
-| CI | [PASS] | push | `c9dc85f` | 1m19s | [49662061914](https://github.com/bahira/xeno-lang/actions/runs/49662061914) |
-| sanitizers | [PASS] | push | `c9dc85f` | 31s | [49662061801](https://github.com/bahira/xeno-lang/actions/runs/49662061801) |
-| XL Auto-Improve & Parity Loop | [PASS] | push | `c9dc85f` | 1m03s | [49662061726](https://github.com/bahira/xeno-lang/actions/runs/49662061726) |
-| Deploy GitHub Pages | [PASS] | push | `8161707` | 18s | [49660239950](https://github.com/bahira/xeno-lang/actions/runs/49660239950) |
-| XENO Synthetic Parity CI | [PASS] | push | `b16c7a0` | 12s | [49650085082](https://github.com/bahira/xeno-lang/actions/runs/49650085082) |
-| GPU codegen | [PASS] | push | `b16c7a0` | 1m25s | [49650084871](https://github.com/bahira/xeno-lang/actions/runs/49650084871) |
+| sanitizers | [PASS] | push | `dbfb2c1` | 1m03s | [50833218140](https://github.com/bahira/xeno-lang/actions/runs/50833218140) |
+| CI | [PASS] | push | `dbfb2c1` | 2m00s | [50833218124](https://github.com/bahira/xeno-lang/actions/runs/50833218124) |
+| XL Auto-Improve & Parity Loop | [PASS] | push | `dbfb2c1` | 1m13s | [50833218057](https://github.com/bahira/xeno-lang/actions/runs/50833218057) |
+| XPv4 Bucket-Factored CI | [PASS] | push | `dbfb2c1` | 23s | [50833217892](https://github.com/bahira/xeno-lang/actions/runs/50833217892) |
+| XENO Synthetic Parity CI | [PASS] | push | `c7b40ef` | 33s | [50833207279](https://github.com/bahira/xeno-lang/actions/runs/50833207279) |
+| The Sentinel — Autonomous Triage & Self-Heal | [PASS] | schedule | `e842e85` | 26s | [50816864348](https://github.com/bahira/xeno-lang/actions/runs/50816864348) |
+| Deploy GitHub Pages | [PASS] | push | `c8491a5` | 23s | [50798250644](https://github.com/bahira/xeno-lang/actions/runs/50798250644) |
 
-## Steps of the latest CI run (49662061914)
+## Steps of the latest CI run (50833218124)
 
 The same checkout the table above points at: every step below ran.
-
-### `arm64-neon` - success
-
-- Set up job: success
-- Run actions/checkout@v4: success
-- Run actions/setup-python@v5: success
-- Compile every kernel's NEON branch on aarch64: success
-- Post Run actions/setup-python@v5: success
-- Post Run actions/checkout@v4: success
-- Complete job: success
 
 ### `test` - success
 
@@ -41,6 +31,16 @@ The same checkout the table above points at: every step below ran.
 - Codex claims: success
 - Bench smoke (builds every kernel, checks parity, short timing): success
 - Upload CI outputs: success
+- Post Run actions/setup-python@v5: success
+- Post Run actions/checkout@v4: success
+- Complete job: success
+
+### `arm64-neon` - success
+
+- Set up job: success
+- Run actions/checkout@v4: success
+- Run actions/setup-python@v5: success
+- Compile every kernel's NEON branch on aarch64: success
 - Post Run actions/setup-python@v5: success
 - Post Run actions/checkout@v4: success
 - Complete job: success

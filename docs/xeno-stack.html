@@ -40,7 +40,7 @@
   <div class="layers">
     <div class="layer"><strong>Compress</strong> - <span>XENO: bit-exact lossless BF16 compression, the codec, the Python bindings, the transparent filesystem and the CUDA decoder.</span></div>
     <div class="layer"><strong>Retrieve</strong> - <span>XPv4: exact top-k in compressed space, page/chunk pruning with a brute-force oracle at every step.</span></div>
-    <div class="layer"><strong>Execute</strong> - <span>XL and SpearVM: a compiler to C99 with SIMD codegen, a 77-kernel parity suite, and a CPU SIMD runtime with autodiff + Adam.</span></div>
+    <div class="layer"><strong>Execute</strong> - <span>XL and SpearVM: a compiler to C99 with SIMD codegen, a 79-kernel parity suite, and a CPU SIMD runtime with autodiff + Adam.</span></div>
     <div class="layer"><strong>Generate</strong> - <span>SPEAR: symbolic regression that discovers closed-form kernels and exports them to C99 / WebAssembly / PyTorch.</span></div>
   </div>
 
@@ -63,7 +63,7 @@ xlc --version                          # xlc 1.4.2
 python examples/build.py train_mlp     # a real training loop: loss 4.61 -> 1.55
 python examples/build.py xeno_demo     # the codec, 9 bits/weight
 python examples/build.py xpv4_demo     # top-k with 15 of 16 pages pruned</code></pre>
-  <p>Every number above comes from a run: the <a href="https://github.com/bahira/xeno-lang/blob/main/docs/RESULTS_50.md">77-kernel report</a>,
+  <p>Every number above comes from a run: the <a href="https://github.com/bahira/xeno-lang/blob/main/docs/ci/ci_results_run50812888165_e842e85.md">79-kernel report</a>,
   the <a href="https://github.com/bahira/xeno-lang/blob/main/docs/CI.md">CI proof</a>, and the per-repo parity tests.</p>
 
   <footer>MIT licensed research project - <a href="https://github.com/bahira">github.com/bahira</a>.
