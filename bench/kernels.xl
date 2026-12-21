@@ -1518,3 +1518,207 @@ fn e8_quantize_f32(out: f32[8], in: f32[8]) -> f32 {
   for d in 0..8 { out[d] = f32(u[d]) }
   return dd
 }
+
+const EVSEQ: usize = 2048
+const EVPOL: usize = 7
+const EVKEEP: usize = 128
+const EVSINK: usize = 4
+const EVRWIN: usize = 40
+const EVTAIL: usize = 64
+
+fn ev_gamma(pol: usize) -> f64 {
+  if pol == 3 { return 0.85 }
+  if pol == 4 { return 0.90 }
+  if pol == 5 { return 0.95 }
+  return 0.98
+}
+
+fn ev_softmax(p: f32[EVSEQ], sc: f32[EVSEQ], n: usize) -> void {
+  let mx: f32 = sc[0]
+  for j in 1..n { if sc[j] > mx { mx = sc[j] } }
+  let s: f32 = 0.0
+  for j in 0..n { let e: f32 = exp(sc[j] - mx); p[j] = e; s += e }
+  for j in 0..n { p[j] = p[j] / s }
+}
+
+fn ev_sw(t: i32[EVSEQ], x: usize, y: usize) -> void {
+  let tx: i32 = t[x]
+  t[x] = t[y]
+  t[y] = tx
+}
+
+fn ev_lt(a: f64, b: f64) -> bool { return a < b }
+
+fn ev_median3(v: f64[EVSEQ], t: i32[EVSEQ], low: usize, mid: usize, high: usize) -> void {
+  if ev_lt(v[usize(t[high])], v[usize(t[mid])]) { ev_sw(t, high, mid) }
+  if ev_lt(v[usize(t[high])], v[usize(t[low])]) { ev_sw(t, high, low) }
+  if ev_lt(v[usize(t[low])], v[usize(t[mid])]) { ev_sw(t, low, mid) }
+  ev_sw(t, mid, low + 1)
+}
+
+fn ev_median5(v: f64[EVSEQ], t: i32[EVSEQ], base: usize) -> usize {
+  if ev_lt(v[usize(t[base + 1])], v[usize(t[base + 0])]) { ev_sw(t, base + 1, base + 0) }
+  if ev_lt(v[usize(t[base + 4])], v[usize(t[base + 3])]) { ev_sw(t, base + 4, base + 3) }
+  if ev_lt(v[usize(t[base + 3])], v[usize(t[base + 0])]) { ev_sw(t, base + 3, base + 0) }
+  if ev_lt(v[usize(t[base + 4])], v[usize(t[base + 1])]) { ev_sw(t, base + 4, base + 1) }
+  if ev_lt(v[usize(t[base + 2])], v[usize(t[base + 1])]) { ev_sw(t, base + 2, base + 1) }
+  if ev_lt(v[usize(t[base + 3])], v[usize(t[base + 2])]) {
+    if ev_lt(v[usize(t[base + 3])], v[usize(t[base + 1])]) { return 1 } else { return 3 }
+  } else { return 2 }
+}
+
+fn ev_med5blocks(v: f64[EVSEQ], t: i32[EVSEQ], off: usize, num: usize) -> usize {
+  let right: usize = num - 1
+  let nmed: usize = (right + 1) / 5
+  let i: usize = 0
+  let subleft: usize = 0
+  while i < nmed {
+    let m: usize = ev_median5(v, t, off + subleft)
+    ev_sw(t, off + subleft + m, off + i)
+    i += 1
+    subleft += 5
+  }
+  if nmed > 2 {
+    ev_sel(v, t, nmed, nmed / 2, off)
+  }
+  return nmed / 2
+}
+
+fn ev_store(hh: usize, k: usize, pivots: usize[50], npiv: usize[1]) -> void {
+  if hh == k && npiv[0] == 50 { pivots[usize(npiv[0] - 1)] = hh }
+  else { if hh >= k && npiv[0] < 50 { pivots[usize(npiv[0])] = hh; npiv[0] += 1 } }
+}
+
+fn ev_sel(v: f64[EVSEQ], t: i32[EVSEQ], num: usize, kth: usize, lo: usize) -> void {
+  let pivots: usize[50]
+  let npiv: usize[1]
+  for z in 0..50 { pivots[z] = 0 }
+  npiv[0] = 0
+  let low: usize = lo
+  let high: usize = lo + num - 1
+  let k: usize = lo + kth
+  while npiv[0] > 0 {
+    if pivots[usize(npiv[0] - 1)] > k { high = usize(pivots[usize(npiv[0] - 1)]) - 1; break }
+    if pivots[usize(npiv[0] - 1)] == k { return }
+    low = usize(pivots[usize(npiv[0] - 1)]) + 1
+    npiv[0] -= 1
+  }
+  if k - low < 3 {
+    let i: usize = low
+    while i <= k {
+      let minidx: usize = i
+      let minval: f64 = v[usize(t[i])]
+      let jj: usize = i + 1
+      while jj <= high {
+        if ev_lt(v[usize(t[jj])], minval) { minidx = jj; minval = v[usize(t[jj])] }
+        jj += 1
+      }
+      ev_sw(t, i, minidx)
+      i += 1
+    }
+    ev_store(k, k, pivots, npiv)
+    return
+  }
+  if k == lo + num - 1 {
+    let maxidx: usize = low
+    let maxval: f64 = v[usize(t[low])]
+    let jj: usize = low + 1
+    while jj < lo + num {
+      if !ev_lt(v[usize(t[jj])], maxval) { maxidx = jj; maxval = v[usize(t[jj])] }
+      jj += 1
+    }
+    ev_sw(t, k, maxidx)
+    return
+  }
+  let depth: i32 = 0
+  let nn: usize = num
+  while nn > 1 { nn /= 2; depth += 1 }
+  depth *= 2
+  while low + 1 < high {
+    let ll: usize = low + 1
+    let hh: usize = high
+    if depth > 0 || hh - ll < 5 {
+      let mid: usize = low + (high - low) / 2
+      ev_median3(v, t, low, mid, high)
+    } else {
+      let mid: usize = ll + ev_med5blocks(v, t, ll, hh - ll)
+      ev_sw(t, mid, low)
+      ll -= 1
+      hh += 1
+    }
+    depth -= 1
+    while true {
+      ll += 1
+      while ev_lt(v[usize(t[ll])], v[usize(t[low])]) { ll += 1 }
+      hh -= 1
+      while ev_lt(v[usize(t[low])], v[usize(t[hh])]) { hh -= 1 }
+      if hh < ll { break }
+      ev_sw(t, ll, hh)
+    }
+    ev_sw(t, low, hh)
+    if hh != k { ev_store(hh, k, pivots, npiv) }
+    if hh >= k { high = hh - 1 }
+    if hh <= k { low = ll }
+  }
+  if high == low + 1 {
+    if ev_lt(v[usize(t[high])], v[usize(t[low])]) { ev_sw(t, high, low) }
+  }
+  ev_store(k, k, pivots, npiv)
+}
+
+@export
+fn online_evict_step(keep: i32[EVPOL][EVSEQ], mass: f32[EVPOL][EVSEQ], q: f32[EVSEQ][HDIM], k: f32[EVSEQ][HDIM]) -> void {
+  let half: usize = EVSEQ / 2
+  let A: f64[EVPOL][EVSEQ]
+  let At: f64[EVPOL][EVSEQ]
+  let sc: f32[EVSEQ]
+  let p: f32[EVSEQ]
+  let s: f64[EVSEQ]
+  let neg: f64[EVSEQ]
+  let km: bool[EVSEQ]
+  let ts: i32[EVSEQ]
+  for pol in 0..EVPOL {
+    for j in 0..EVSEQ { A[pol, j] = 0.0; At[pol, j] = 0.0; keep[pol, j] = 0; mass[pol, j] = 0.0 }
+    for j in 0..EVSINK { keep[pol, j] = 1 }
+  }
+  for t in half..EVSEQ {
+    for j in 0..(t + 1) {
+      let acc: f32 = 0.0
+      for d in 0..HDIM { acc += q[t, d] * k[j, d] }
+      sc[j] = acc * 0.125
+    }
+    ev_softmax(p, sc, t + 1)
+    let tw: usize = t > EVTAIL ? (t - EVTAIL) : 0
+    for pol in 0..EVPOL {
+      for j in 0..EVSEQ { km[j] = false }
+      for j in 0..(t + 1) { km[j] = keep[pol, j] == 1 }
+      km[t] = true
+      let ms: f32 = 0.0
+      for j in 0..(t + 1) { if km[j] { ms += p[j] } }
+      mass[pol, t] = ms
+      for j in 0..(t + 1) {
+        if km[j] { A[pol, j] += f64(p[j]) }
+      }
+      for j in tw..(t + 1) { At[pol, j] += f64(p[j]) }
+      for j in 0..(t + 1) {
+        let rw: f64 = (j + EVRWIN >= t) ? 1.0 : 0.0
+        let sn: f64 = 4.5 * ((j < EVSINK) ? 1.0 : 0.0) + A[pol, j] + rw
+        if pol == 2 { sn += At[pol, j] }
+        if pol >= 3 {
+          A[pol, j] = A[pol, j] * ev_gamma(pol)
+          sn = 4.5 * ((j < EVSINK) ? 1.0 : 0.0) + A[pol, j]
+        }
+        s[j] = sn
+      }
+      let cnt: usize = 0
+      for j in 0..(t + 1) { if km[j] { cnt += 1 } }
+      if cnt > EVKEEP {
+        for j in 0..(t + 1) { neg[j] = -s[j]; ts[j] = j }
+        ev_sel(neg, ts, t + 1, EVKEEP - 1, 0)
+        for j in 0..EVSEQ { km[j] = false }
+        for z in 0..EVKEEP { km[usize(ts[z])] = true }
+      }
+      for j in 0..EVSEQ { keep[pol, j] = km[j] ? 1 : 0 }
+    }
+  }
+}

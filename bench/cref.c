@@ -1272,6 +1272,14 @@ void cref_moe_packed_f32(float *out, float *x, int32_t *idx, float *gate,
     }
 }
 
+#define EVSEQ 2048
+#define EVPOL 7
+#define EVKEEP 128
+#define EVSINK 4
+#define EVRWIN 40
+#define EVTAIL 64
+#define EVDIM 64
+
 float cref_e8_quantize_f32(float *out, float *in) {
     int u[8];
     d8_round(in, u);
@@ -1289,4 +1297,139 @@ float cref_e8_quantize_f32(float *out, float *in) {
     d8_round(in, u);
     for (int d = 0; d < 8; d++) out[d] = (float)u[d];
     return dd;
+}
+
+static int ev_lti(double a,double b){return a<b;}
+static void ev_swi(int*t,int x,int y){int tx=t[x];t[x]=t[y];t[y]=tx;}
+static void ev_median3i(double*v,int*t,int low,int mid,int high){
+  if(ev_lti(v[t[high]],v[t[mid]])) ev_swi(t,high,mid);
+  if(ev_lti(v[t[high]],v[t[low]])) ev_swi(t,high,low);
+  if(ev_lti(v[t[low]],v[t[mid]])) ev_swi(t,low,mid);
+  ev_swi(t,mid,low+1);
+}
+static int ev_median5i(double*v,int*t,int base){
+  if(ev_lti(v[t[base+1]],v[t[base+0]])) ev_swi(t,base+1,base+0);
+  if(ev_lti(v[t[base+4]],v[t[base+3]])) ev_swi(t,base+4,base+3);
+  if(ev_lti(v[t[base+3]],v[t[base+0]])) ev_swi(t,base+3,base+0);
+  if(ev_lti(v[t[base+4]],v[t[base+1]])) ev_swi(t,base+4,base+1);
+  if(ev_lti(v[t[base+2]],v[t[base+1]])) ev_swi(t,base+2,base+1);
+  if(ev_lti(v[t[base+3]],v[t[base+2]])){
+    if(ev_lti(v[t[base+3]],v[t[base+1]])) return 1; else return 3;
+  } else return 2;
+}
+static void ev_seli(double*v,int*t,int num,int kth,int lo);
+static int ev_med5i(double*v,int*t,int off,int num){
+  int right=num-1; int nmed=(right+1)/5; int i=0,subleft=0;
+  while(i<nmed){ int m=ev_median5i(v,t,off+subleft); ev_swi(t,off+subleft+m,off+i); i++; subleft+=5; }
+  if(nmed>2) ev_seli(v,t,nmed,nmed/2,off);
+  return nmed/2;
+}
+static void ev_storei(int hh,int k,int*pivots,int*npiv){
+  if(hh==k && *npiv==50) pivots[*npiv-1]=hh;
+  else if(hh>=k && *npiv<50){pivots[*npiv]=hh;(*npiv)++;}
+}
+static void ev_seli(double*v,int*t,int num,int kth,int lo){
+  int pivots[50]; int npiv=0; int z;
+  for(z=0;z<50;z++) pivots[z]=0;
+  int low=lo,high=lo+num-1,k=lo+kth;
+  while(npiv>0){
+    if(pivots[npiv-1]>k){high=pivots[npiv-1]-1;break;}
+    if(pivots[npiv-1]==k) return;
+    low=pivots[npiv-1]+1; npiv--;
+  }
+  if(k-low<3){
+    int i=low;
+    while(i<=k){ int minidx=i; double minval=v[t[i]]; int jj=i+1;
+      while(jj<=high){ if(ev_lti(v[t[jj]],minval)){minidx=jj;minval=v[t[jj]];} jj++; }
+      ev_swi(t,i,minidx); i++; }
+    ev_storei(k,k,pivots,&npiv); return;
+  }
+  if(k==lo+num-1){
+    int maxidx=low; double maxval=v[t[low]]; int jj=low+1;
+    while(jj<lo+num){ if(!ev_lti(v[t[jj]],maxval)){maxidx=jj;maxval=v[t[jj]];} jj++; }
+    ev_swi(t,k,maxidx); return;
+  }
+  int depth=0; unsigned nn=(unsigned)num; while(nn>1){nn>>=1;depth++;}
+  depth*=2;
+  while(low+1<high){
+    int ll=low+1,hh=high;
+    if(depth>0 || hh-ll<5){ int mid=low+(high-low)/2; ev_median3i(v,t,low,mid,high); }
+    else { int mid=ll+ev_med5i(v,t,ll,hh-ll); ev_swi(t,mid,low); ll--;hh++; }
+    depth--;
+    while(1){ ll++; while(ev_lti(v[t[ll]],v[t[low]])) ll++; hh--; while(ev_lti(v[t[low]],v[t[hh]])) hh--;
+      if(hh<ll){break;} ev_swi(t,ll,hh); }
+    ev_swi(t,low,hh);
+    if(hh!=k) ev_storei(hh,k,pivots,&npiv);
+    if(hh>=k) high=hh-1;
+    if(hh<=k) low=ll;
+  }
+  if(high==low+1){ if(ev_lti(v[t[high]],v[t[low]])) ev_swi(t,high,low); }
+  ev_storei(k,k,pivots,&npiv);
+}
+
+static double ev_gamma(int pol) {
+  if (pol == 3) return 0.85;
+  if (pol == 4) return 0.90;
+  if (pol == 5) return 0.95;
+  return 0.98;
+}
+void cref_online_evict_step(int *keep, float *mass, float *q, float *k) {
+  int half = EVSEQ / 2;
+  double A[EVPOL][EVSEQ];
+  double At[EVPOL][EVSEQ];
+  float sc[EVSEQ];
+  float p[EVSEQ];
+  double s[EVSEQ];
+  unsigned char km[EVSEQ];
+  double neg[EVSEQ];
+  int ts[EVSEQ];
+  for (int pol = 0; pol < EVPOL; pol++) {
+    for (int j = 0; j < EVSEQ; j++) { A[pol][j] = 0.0; At[pol][j] = 0.0; keep[pol * EVSEQ + j] = 0; mass[pol * EVSEQ + j] = 0.0f; }
+    for (int j = 0; j < EVSINK; j++) keep[pol * EVSEQ + j] = 1;
+  }
+  for (int t = half; t < EVSEQ; t++) {
+    for (int j = 0; j <= t; j++) {
+      float acc = 0.0f;
+      for (int d = 0; d < EVDIM; d++) acc += q[t * EVDIM + d] * k[j * EVDIM + d];
+      sc[j] = acc * 0.125f;
+    }
+    /* softmax */
+    {
+      float mx = sc[0];
+      for (int j = 1; j <= t; j++) if (sc[j] > mx) mx = sc[j];
+      float su = 0.0f;
+      for (int j = 0; j <= t; j++) { float e = expf(sc[j] - mx); p[j] = e; su += e; }
+      for (int j = 0; j <= t; j++) p[j] = p[j] / su;
+    }
+    int tw = (t > EVTAIL) ? (t - EVTAIL) : 0;
+    for (int pol = 0; pol < EVPOL; pol++) {
+      for (int j = 0; j < EVSEQ; j++) km[j] = 0;
+      for (int j = 0; j <= t; j++) km[j] = (keep[pol * EVSEQ + j] == 1);
+      km[t] = 1;
+      float ms = 0.0f;
+      for (int j = 0; j <= t; j++) if (km[j]) ms += p[j];
+      mass[pol * EVSEQ + t] = ms;
+      for (int j = 0; j <= t; j++) if (km[j]) A[pol][j] += (double)p[j];
+      for (int j = tw; j <= t; j++) At[pol][j] += (double)p[j];
+      for (int j = 0; j <= t; j++) {
+        double rw = (j + EVRWIN >= t) ? 1.0 : 0.0;
+        double sn = 4.5 * ((j < EVSINK) ? 1.0 : 0.0) + A[pol][j] + rw;
+        if (pol == 2) sn += At[pol][j];
+        if (pol >= 3) {
+          A[pol][j] = A[pol][j] * (double)ev_gamma(pol);
+          sn = 4.5 * ((j < EVSINK) ? 1.0 : 0.0) + A[pol][j];
+        }
+        s[j] = sn;
+      }
+      int cnt = 0;
+      for (int j = 0; j <= t; j++) if (km[j]) cnt++;
+      if (cnt > EVKEEP) {
+        for (int j = 0; j <= t; j++) { neg[j] = -s[j]; ts[j] = j; }
+        ev_seli(neg, ts, t + 1, EVKEEP - 1, 0);
+        for (int j = 0; j < EVSEQ; j++) km[j] = 0;
+        for (int z = 0; z < EVKEEP; z++) km[ts[z]] = 1;
+      }
+      for (int j = 0; j < EVSEQ; j++) keep[pol * EVSEQ + j] = km[j] ? 1 : 0;
+    }
+  }
 }

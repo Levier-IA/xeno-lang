@@ -46,6 +46,7 @@ TOL = {
     "histogram_softmax_f32": 1e-4, "sinkhorn_4x4_f32": 1e-4,
     "gqa_attention_f32": 1e-3, "fused_attn_kv_cache_f32": 1e-3,
     "rope_backward_f32": 1e-3, "int4_dequant_gemm_f32": 1e-4,
+    "online_evict_step": 1e-4,
 }
 DEFAULT_TOL = 1e-5  # FUNCTIONS_50.md: elementwise tolerance; overrides below
 # One kernel family instantiated at several shapes (issue #16). The shapes
