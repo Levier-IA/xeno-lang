@@ -5,10 +5,17 @@
 #include <stddef.h>
 #include <math.h>
 #include <string.h>
+#if defined(__AVX2__)
+#include <immintrin.h>
+#endif
 
-#define XL_XPV4_D           64
-#define XL_XPV4_CHUNK_SZ    16
-#define XL_MERSENNE_61      ((1ULL << 61) - 1ULL)
+#ifndef XL_XPV4_D
+#define XL_XPV4_D 64
+#endif
+#ifndef XL_XPV4_CHUNK_SZ
+#define XL_XPV4_CHUNK_SZ 16
+#endif
+#define XL_MERSENNE_61 ((1ULL << 61) - 1ULL)
 
 static inline uint64_t xl_mod61_add(uint64_t a, uint64_t b) {
     uint64_t s = a + b;
@@ -60,11 +67,30 @@ static inline int64_t xl_bucket_dot_i8_i16_exact(
     const int8_t k[XL_XPV4_D],
     const int16_t q_i16[XL_XPV4_D]
 ) {
+#if defined(__AVX2__) && (XL_XPV4_D % 16 == 0)
+    __m256i sum_lo = _mm256_setzero_si256();
+    __m256i sum_hi = _mm256_setzero_si256();
+    for (int d = 0; d < XL_XPV4_D; d += 16) {
+        __m128i k8 = _mm_loadu_si128((const __m128i *)(k + d));
+        __m256i k16 = _mm256_cvtepi8_epi16(k8);
+        __m256i q16 = _mm256_loadu_si256((const __m256i *)(q_i16 + d));
+        __m256i prod = _mm256_madd_epi16(k16, q16);
+        __m256i p_lo = _mm256_cvtepi32_epi64(_mm256_castsi256_si128(prod));
+        __m256i p_hi = _mm256_cvtepi32_epi64(_mm256_extracti128_si256(prod, 1));
+        sum_lo = _mm256_add_epi64(sum_lo, p_lo);
+        sum_hi = _mm256_add_epi64(sum_hi, p_hi);
+    }
+    __m256i sum = _mm256_add_epi64(sum_lo, sum_hi);
+    int64_t lanes[4];
+    _mm256_storeu_si256((__m256i *)lanes, sum);
+    return lanes[0] + lanes[1] + lanes[2] + lanes[3];
+#else
     int64_t acc = 0;
     for (int d = 0; d < XL_XPV4_D; ++d) {
         acc += (int64_t)q_i16[d] * (int64_t)k[d];
     }
     return acc;
+#endif
 }
 
 static inline int xl_freivalds_verify_dot(
