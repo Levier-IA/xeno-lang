@@ -198,6 +198,23 @@ flowchart LR
 | `relu` | **`1.02×`** | `silu` | `0.89×` |
 | `dot` | `0.98×` | **Geomean (11 kernels)** | **`1.36×`** |
 
+## Persistent Mode XL v2.0 & `XVM v5`
+
+Deadline-driven optimization runtime native to XL (wall-clock deadline, no fixed effort cap), documented in [`docs/PERSISTENT_MODE_AND_XVM_MAP.md`](https://github.com/bahira/xeno-lang/blob/main/docs/PERSISTENT_MODE_AND_XVM_MAP.md):
+
+- **First-class `@persistent(deadline_s)` attribute** (`xlc.py`, default `86400` s): emits `#define XL_PERSISTENT_<FN>_DEADLINE_S` in C99 and `manifest["persistent"]`.
+- **10 `@export` native XL C99 kernels** (`tests/persistent_engine.xl`): clock phase machine (`EXPLORE` → `EXPLOIT` → `VERIFY_HARDEN` → `SAFE_LAND` → `STOP`), horizon guard, deterministic UCB1, plateau restart temperature, aging-utility `XVM v5` eviction, strict Pareto acceptance & dominance, risk-adjusted branch scoring, stagnation slope, and budget pacing.
+- **`XVMPersistentArena` (`XVM v5`) & safety stack** (`tools/persistent_runner.py`): `zlib` cold slabs with `SHA-256` verified restore and bounded hot RAM (pinned champion immune to eviction), `ParetoFrontierArchive`, exhaustive `FalsifierOracle`, isolated `deepcopy` speculative branch tournament, and `SHA-256` hash-chained JSONL WAL (`verify_wal_chain` / `resume_from_journal`).
+
+Reproduce: `pytest tests/test_persistent_mode.py -v` (`12/12 PASS`) and `python tools/persistent_runner.py --demo --deadline 0.25s`.
+
+## Honest Limits
+
+- **WGSL reduction backend (`#38`)**: single-workgroup reduction stays 23–37× slower than CPU on integrated GPUs until cross-workgroup reduction lands.
+- **CI runner noise & equal-flags comparisons**: single-round CI reports `0%` spread tautologically; 3-round Linux Xeon re-runs measure `~7%` median spread. See the caveats above under [Dashboard](#dashboard).
+- **`spear_fast` vs `xl_exact`**: pure-ALU `spear_fast_*` activations are algebraic approximations (e.g. shifted ReLUs in `XVM v4`), not drop-in bit-exact replacements for `libm` / `xl_exact`.
+- **Persistent Mode outer loop**: the 10 decision/eviction/guard kernels execute in XL-compiled C99 via `ctypes`, while strategy dispatch, `zlib` slab storage, and JSONL WAL I/O are orchestrated in Python stdlib.
+
 ## XENO Ecosystem
 
 | Repository | Role | Live GitHub Pages |

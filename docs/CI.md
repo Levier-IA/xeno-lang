@@ -1,20 +1,23 @@
 # CI proof - latest run of every workflow
 
-Snapshot 2026-12-21 16:51 (local time), HEAD `dbfb2c1` on `main`.
+Snapshot 2026-12-22 03:31 (local time), HEAD `1c4db0b` on `main`.
 Every row is a real GitHub Actions run of this repository, read from the API when this page was generated; nothing is typed by hand.
 Regenerate with `python docs/ci_runs.py` (needs `gh`).
 
 | Workflow | Result | Trigger | Commit | Elapsed | Run |
 |---|---|---|---|---|---|
-| sanitizers | [PASS] | push | `dbfb2c1` | 1m03s | [50833218140](https://github.com/bahira/xeno-lang/actions/runs/50833218140) |
-| CI | [PASS] | push | `dbfb2c1` | 2m00s | [50833218124](https://github.com/bahira/xeno-lang/actions/runs/50833218124) |
-| XL Auto-Improve & Parity Loop | [PASS] | push | `dbfb2c1` | 1m13s | [50833218057](https://github.com/bahira/xeno-lang/actions/runs/50833218057) |
-| XPv4 Bucket-Factored CI | [PASS] | push | `dbfb2c1` | 23s | [50833217892](https://github.com/bahira/xeno-lang/actions/runs/50833217892) |
-| XENO Synthetic Parity CI | [PASS] | push | `c7b40ef` | 33s | [50833207279](https://github.com/bahira/xeno-lang/actions/runs/50833207279) |
-| The Sentinel — Autonomous Triage & Self-Heal | [PASS] | schedule | `e842e85` | 26s | [50816864348](https://github.com/bahira/xeno-lang/actions/runs/50816864348) |
-| Deploy GitHub Pages | [PASS] | push | `c8491a5` | 23s | [50798250644](https://github.com/bahira/xeno-lang/actions/runs/50798250644) |
+| Shift-Left Gate | [PASS] | push | `1c4db0b` | 40s | [50963210629](https://github.com/bahira/xeno-lang/actions/runs/50963210629) |
+| XL Auto-Improve & Parity Loop | [PASS] | push | `1c4db0b` | 1m07s | [50963210157](https://github.com/bahira/xeno-lang/actions/runs/50963210157) |
+| CI | [PASS] | push | `1c4db0b` | 2m00s | [50963210131](https://github.com/bahira/xeno-lang/actions/runs/50963210131) |
+| Deploy GitHub Pages | [FAIL] | push | `1c4db0b` | 34s | [50963210075](https://github.com/bahira/xeno-lang/actions/runs/50963210075) |
+| sanitizers | [PASS] | push | `1c4db0b` | 35s | [50963210061](https://github.com/bahira/xeno-lang/actions/runs/50963210061) |
+| XENO Synthetic Parity CI | [PASS] | push | `b89e348` | 29s | [50937168819](https://github.com/bahira/xeno-lang/actions/runs/50937168819) |
+| The Sentinel — Autonomous Triage & Self-Heal | [PASS] | schedule | `0817095` | 30s | [50930317747](https://github.com/bahira/xeno-lang/actions/runs/50930317747) |
+| community | [startup_failure] | pull_request_target | `f24c9c8` | 0s | [50928763748](https://github.com/bahira/xeno-lang/actions/runs/50928763748) |
+| XPv4 Bucket-Factored CI | [PASS] | push | `f58e013` | 22s | [50895294279](https://github.com/bahira/xeno-lang/actions/runs/50895294279) |
+| GPU codegen | [PASS] | push | `f58e013` | 1m31s | [50895294110](https://github.com/bahira/xeno-lang/actions/runs/50895294110) |
 
-## Steps of the latest CI run (50833218124)
+## Steps of the latest CI run (50963210131)
 
 The same checkout the table above points at: every step below ran.
 
