@@ -111,3 +111,20 @@ jobs:
           python xlc.py tests/smoke.xl -o /tmp/smoke.c
           gcc -std=c11 -O2 -I runtime -c /tmp/smoke.c -o /tmp/smoke.o
           echo "NEON branches compiled on $(uname -m)"
+
+  guardian_check:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - name: xeno-ci-guardian SIMD & Codec Integrity Suite
+        run: |
+          echo '=== RUNNING XENO-CI-GUARDIANNING XENO-CI-GUARDIAN ==='
+          python -m pip install numpy
+          # Verify bit-exact round-trip for BF16 codecs
+          python tests/test_xeno.py --verify-lossless-codecs
+          # Verify SIMD execution across target ISAs
+          python tests/test_gpu_and_simd.py --enforce-all-isas
+          # Assert proof presence for exact pruning
+          python tests/test_autodiff.py --assert-prune-proofs
+        shell: bash
