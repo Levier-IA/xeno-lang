@@ -1,17 +1,25 @@
-"""Native Xeno-lang XL Persistent Mode runner & XVM bounded checkpoint arena.
+"""Native Xeno-lang XL Persistent Mode v2.0 runner & XVM v5 compressed arena.
 
 Provides a home-made, deadline-driven optimization runtime modeled on
 persistent-mode execution (wall-clock deadline, no fixed effort cap):
 
-- Compiles ``tests/persistent_engine.xl`` via ``xlc.py`` into a temp cache
+- Compiles ``tests/persistent_engine.xl`` (10 ``@export`` XL kernels, including
+  ``@persistent(86400)``) via ``xlc.py`` with ``--manifest`` into a temp cache
   directory outside the repository (zero stray build artifacts in git).
 - Exposes ``PersistentClock`` (exact analog of an iterative ``clock`` tool:
   ``elapsed_s``, ``remaining_s``, ``progress``, ``expired``).
-- Drives an ``EXPLORE -> EXPLOIT -> VERIFY_HARDEN -> SAFE_LAND -> STOP`` phase
-  machine in native XL-compiled C99 with deterministic UCB1 arm selection,
-  monotone Pareto champion gating, plateau escape, aging-utility XVM arena
-  eviction (pinned champion immune to eviction), SHA-256 champion verification,
-  and crash-safe JSONL WAL persistence/resume.
+- ``XVMPersistentArena`` (``XVM v5``): cold ``zlib``-compressed slabs with
+  ``SHA-256`` verification on every restore and strictly bounded hot RAM
+  (both ``max_slots`` and ``ram_budget_bytes``), evicting via XL C99
+  ``xl_persistent_xvm_arena_evict_i32`` (pinned champion immune to eviction).
+- ``ParetoFrontierArchive``: non-dominated ``(score, cost)`` archive backed by
+  XL C99 ``xl_persistent_pareto_dominates_i32``.
+- ``FalsifierOracle``: exhaustive invariant checker (reports ALL failures).
+- Speculative parallel-branch tournament (``run_tournament_round``) with deep
+  copy isolation and XL C99 ``xl_persistent_branch_score_f64``.
+- Plateau restart temperature (``xl_persistent_restart_temp_f64``) and horizon
+  guard (``xl_persistent_should_launch_step_i32``).
+- Hash-chained JSONL WAL persistence/resume (``verify_wal_chain``).
 
 Pure Python stdlib + ctypes + ``xlc.py`` (zero third-party deps).
 """
@@ -19,6 +27,7 @@ Pure Python stdlib + ctypes + ``xlc.py`` (zero third-party deps).
 from __future__ import annotations
 
 import argparse
+import copy
 import ctypes
 from dataclasses import dataclass
 import hashlib
@@ -32,6 +41,7 @@ import sys
 import tempfile
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
+import zlib
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 XL_SOURCE = REPO_ROOT / "tests" / "persistent_engine.xl"
@@ -40,6 +50,8 @@ RUNTIME_DIR = REPO_ROOT / "runtime"
 N_STRAT = 8
 HIST_N = 32
 ARENA_SLOTS = 16
+GENESIS_WAL_SHA = "0" * 64
+DEFAULT_RAM_BUDGET_BYTES = 2 * 1024 * 1024  # 2 MiB
 
 PHASE_NAMES = {
     0: "EXPLORE",
@@ -77,9 +89,24 @@ def parse_deadline(spec: str | float | int) -> float:
     return val
 
 
+def _canonical_json(payload: Any) -> bytes:
+    return json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+
 def _payload_sha256(payload: Any) -> str:
-    raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    return hashlib.sha256(raw).hexdigest()
+    return hashlib.sha256(_canonical_json(payload)).hexdigest()
+
+
+def _wal_record_sha256(rec_without_hash: Dict[str, Any]) -> str:
+    return hashlib.sha256(_canonical_json(rec_without_hash)).hexdigest()
+
+
+def load_persistent_manifest(so_path: Path) -> List[Dict[str, Any]]:
+    """Load the JSON manifest emitted by ``xlc.py --manifest`` next to ``so_path``."""
+    manifest_path = Path(so_path).with_name("persistent_engine.json")
+    if not manifest_path.is_file():
+        return []
+    return json.loads(manifest_path.read_text(encoding="utf-8"))
 
 
 def compile_persistent_engine(out_dir: Optional[Path] = None) -> Tuple[ctypes.CDLL, Path]:
@@ -92,15 +119,24 @@ def compile_persistent_engine(out_dir: Optional[Path] = None) -> Tuple[ctypes.CD
     )
     target_dir.mkdir(parents=True, exist_ok=True)
     c_path = target_dir / "persistent_engine.c"
+    manifest_path = target_dir / "persistent_engine.json"
     lib_name = (
         "persistent_engine.dll"
         if sys.platform == "win32"
         else ("libpersistent_engine.dylib" if sys.platform == "darwin" else "libpersistent_engine.so")
     )
     so_path = target_dir / lib_name
-    if not so_path.exists():
+    if not so_path.exists() or not manifest_path.exists():
         subprocess.check_call(
-            [sys.executable, str(REPO_ROOT / "xlc.py"), str(XL_SOURCE), "-o", str(c_path)],
+            [
+                sys.executable,
+                str(REPO_ROOT / "xlc.py"),
+                str(XL_SOURCE),
+                "-o",
+                str(c_path),
+                "--manifest",
+                str(manifest_path),
+            ],
             stdout=subprocess.DEVNULL,
         )
         cc = shutil.which("gcc") or shutil.which("clang") or "gcc"
@@ -160,6 +196,37 @@ def compile_persistent_engine(out_dir: Optional[Path] = None) -> Tuple[ctypes.CD
         ctypes.c_double,
     ]
     lib.xl_persistent_budget_pace_f64.restype = ctypes.c_double
+
+    lib.xl_persistent_pareto_dominates_i32.argtypes = [
+        ctypes.c_double,
+        ctypes.c_double,
+        ctypes.c_double,
+        ctypes.c_double,
+    ]
+    lib.xl_persistent_pareto_dominates_i32.restype = ctypes.c_int32
+
+    lib.xl_persistent_restart_temp_f64.argtypes = [
+        ctypes.c_int32,
+        ctypes.c_int32,
+        ctypes.c_double,
+    ]
+    lib.xl_persistent_restart_temp_f64.restype = ctypes.c_double
+
+    lib.xl_persistent_branch_score_f64.argtypes = [
+        ctypes.c_double,
+        ctypes.c_double,
+        ctypes.c_double,
+        ctypes.c_int32,
+    ]
+    lib.xl_persistent_branch_score_f64.restype = ctypes.c_double
+
+    lib.xl_persistent_should_launch_step_i32.argtypes = [
+        ctypes.c_double,
+        ctypes.c_double,
+        ctypes.c_double,
+        ctypes.c_double,
+    ]
+    lib.xl_persistent_should_launch_step_i32.restype = ctypes.c_int32
     return lib, so_path
 
 
@@ -201,7 +268,250 @@ class ArenaSlot:
     payload: Any
     sha256: str
     created_elapsed_s: float
+    raw_bytes: int = 0
     pinned: bool = False
+
+
+class XVMPersistentArena:
+    """``XVM v5`` compressed checkpoint arena with bounded hot RAM & SHA-256 verification."""
+
+    def __init__(
+        self,
+        lib: ctypes.CDLL,
+        *,
+        max_slots: int = ARENA_SLOTS,
+        ram_budget_bytes: int = DEFAULT_RAM_BUDGET_BYTES,
+        decay: float = 0.05,
+        zlib_level: int = 6,
+    ) -> None:
+        self.lib = lib
+        self.max_slots = max(2, min(ARENA_SLOTS, int(max_slots)))
+        self.ram_budget_bytes = max(1, int(ram_budget_bytes))
+        self.decay = float(decay)
+        self.zlib_level = int(zlib_level)
+
+        self.hot: List[ArenaSlot] = []
+        # slot_id -> (compressed_bytes, expected_sha256, raw_len, meta_dict)
+        self._cold: Dict[int, Tuple[bytes, str, int, Dict[str, Any]]] = {}
+        self.hot_bytes = 0
+        self.compressed_bytes = 0
+        self.raw_bytes_total = 0
+        self.evictions = 0
+        self.restores = 0
+        self._next_slot_id = 0
+
+    def _pick_eviction_victim(self, elapsed_s: float) -> int:
+        n = len(self.hot)
+        if n == 0:
+            return -1
+        ages = [max(0.0, float(elapsed_s - s.created_elapsed_s)) for s in self.hot]
+        deltas = [float(s.score_delta) for s in self.hot]
+        pins = [1 if s.pinned else 0 for s in self.hot]
+        ages += [0.0] * (ARENA_SLOTS - n)
+        deltas += [0.0] * (ARENA_SLOTS - n)
+        pins += [1] * (ARENA_SLOTS - n)
+        return int(
+            self.lib.xl_persistent_xvm_arena_evict_i32(
+                (ctypes.c_float * ARENA_SLOTS)(*ages),
+                (ctypes.c_float * ARENA_SLOTS)(*deltas),
+                (ctypes.c_int32 * ARENA_SLOTS)(*pins),
+                int(n),
+                float(self.decay),
+            )
+        )
+
+    def _evict_until_within_budget(self, incoming_bytes: int, elapsed_s: float) -> None:
+        while self.hot and (
+            len(self.hot) >= self.max_slots
+            or (self.hot_bytes + incoming_bytes > self.ram_budget_bytes)
+        ):
+            victim = self._pick_eviction_victim(elapsed_s)
+            if victim < 0:
+                break
+            removed = self.hot.pop(victim)
+            self.hot_bytes -= removed.raw_bytes
+            self.evictions += 1
+
+    def put(
+        self,
+        label: str,
+        score: float,
+        cost: float,
+        score_delta: float,
+        payload: Any,
+        elapsed_s: float,
+        *,
+        pin: bool = False,
+    ) -> ArenaSlot:
+        raw = _canonical_json(payload)
+        sha = hashlib.sha256(raw).hexdigest()
+        comp = zlib.compress(raw, level=self.zlib_level)
+        raw_len = len(raw)
+
+        self._next_slot_id += 1
+        sid = self._next_slot_id
+        meta = {
+            "label": label,
+            "score": float(score),
+            "cost": float(cost),
+            "score_delta": float(score_delta),
+            "created_elapsed_s": float(elapsed_s),
+        }
+        self._cold[sid] = (comp, sha, raw_len, meta)
+        self.compressed_bytes += len(comp)
+        self.raw_bytes_total += raw_len
+
+        if pin:
+            for s in self.hot:
+                s.pinned = False
+
+        self._evict_until_within_budget(raw_len, elapsed_s)
+        slot = ArenaSlot(
+            slot_id=sid,
+            label=label,
+            score=float(score),
+            cost=float(cost),
+            score_delta=float(score_delta),
+            payload=payload,
+            sha256=sha,
+            created_elapsed_s=float(elapsed_s),
+            raw_bytes=raw_len,
+            pinned=pin,
+        )
+        # Admit into hot RAM when pinned or when it fits the byte budget.
+        if pin or (self.hot_bytes + raw_len <= self.ram_budget_bytes and len(self.hot) < self.max_slots):
+            self.hot.append(slot)
+            self.hot_bytes += raw_len
+        else:
+            self.evictions += 1
+        return slot
+
+    def restore(self, slot_id: int) -> Any:
+        for s in self.hot:
+            if s.slot_id == slot_id:
+                if _payload_sha256(s.payload) != s.sha256:
+                    raise ValueError(f"XVM v5 checksum mismatch on hot slot {slot_id}")
+                self.restores += 1
+                return s.payload
+        if slot_id not in self._cold:
+            raise KeyError(f"Unknown XVM v5 slot_id: {slot_id}")
+        comp, expected_sha, _raw_len, _meta = self._cold[slot_id]
+        try:
+            raw = zlib.decompress(comp)
+        except zlib.error as exc:
+            raise ValueError(f"XVM v5 checksum mismatch (corrupt zlib stream) on slot {slot_id}") from exc
+        actual_sha = hashlib.sha256(raw).hexdigest()
+        if actual_sha != expected_sha:
+            raise ValueError(
+                f"XVM v5 checksum mismatch on cold slot {slot_id}: expected {expected_sha[:12]}, got {actual_sha[:12]}"
+            )
+        self.restores += 1
+        return json.loads(raw.decode("utf-8"))
+
+    def stats(self) -> Dict[str, Any]:
+        ratio = (
+            float(self.compressed_bytes) / float(self.raw_bytes_total)
+            if self.raw_bytes_total > 0
+            else 1.0
+        )
+        return {
+            "hot_slots": len(self.hot),
+            "cold_slots": len(self._cold),
+            "hot_bytes": self.hot_bytes,
+            "ram_budget_bytes": self.ram_budget_bytes,
+            "compressed_bytes": self.compressed_bytes,
+            "raw_bytes_total": self.raw_bytes_total,
+            "compression_ratio": ratio,
+            "evictions": self.evictions,
+            "restores": self.restores,
+        }
+
+
+@dataclass(frozen=True)
+class ParetoEntry:
+    score: float
+    cost: float
+    label: str
+    sha256: str
+    slot_id: int
+
+
+class ParetoFrontierArchive:
+    """Maintains strictly non-dominated verified ``(score, cost)`` entries via XL C99."""
+
+    def __init__(self, lib: ctypes.CDLL) -> None:
+        self.lib = lib
+        self.entries: List[ParetoEntry] = []
+
+    def dominates(self, a_score: float, a_cost: float, b_score: float, b_cost: float) -> bool:
+        return bool(
+            self.lib.xl_persistent_pareto_dominates_i32(
+                float(a_score), float(a_cost), float(b_score), float(b_cost)
+            )
+        )
+
+    def add(self, score: float, cost: float, label: str, sha256: str, slot_id: int) -> bool:
+        s_f = float(score)
+        c_f = float(cost)
+        for e in self.entries:
+            if self.dominates(e.score, e.cost, s_f, c_f):
+                return False
+            if e.score == s_f and e.cost == c_f and e.sha256 == sha256:
+                return False
+        kept = [e for e in self.entries if not self.dominates(s_f, c_f, e.score, e.cost)]
+        kept.append(ParetoEntry(score=s_f, cost=c_f, label=label, sha256=sha256, slot_id=slot_id))
+        kept.sort(key=lambda e: (-e.score, e.cost))
+        self.entries = kept
+        return True
+
+
+class FalsifierOracle:
+    """Exhaustive invariant oracle: runs ALL predicates and returns EVERY failure."""
+
+    def __init__(self, checks: List[Tuple[str, Callable[[Any, float, float], bool]]]) -> None:
+        self.checks = list(checks)
+
+    def evaluate(self, payload: Any, score: float, cost: float) -> Tuple[bool, List[str]]:
+        failures: List[str] = []
+        for name, pred in self.checks:
+            try:
+                ok = bool(pred(payload, float(score), float(cost)))
+            except Exception as exc:
+                ok = False
+                failures.append(f"{name} (exc: {type(exc).__name__}: {exc})")
+                continue
+            if not ok:
+                failures.append(name)
+        return (len(failures) == 0), failures
+
+
+def verify_wal_chain(journal_path: str | Path) -> Tuple[bool, int, Optional[str]]:
+    """Verify the SHA-256 hash chain across every JSONL record in ``journal_path``."""
+    jp = Path(journal_path)
+    if not jp.is_file():
+        return False, 0, f"missing journal: {jp}"
+    expected_prev = GENESIS_WAL_SHA
+    count = 0
+    for lineno, line in enumerate(jp.read_text(encoding="utf-8").splitlines(), start=1):
+        if not line.strip():
+            continue
+        try:
+            rec = json.loads(line)
+        except json.JSONDecodeError as exc:
+            return False, count, f"line {lineno}: invalid JSON ({exc})"
+        if not isinstance(rec, dict):
+            return False, count, f"line {lineno}: record is not a JSON object"
+        got_prev = rec.get("prev_sha256")
+        got_hash = rec.get("record_sha256")
+        if got_prev != expected_prev:
+            return False, count, f"line {lineno}: prev_sha256 mismatch"
+        body = {k: v for k, v in rec.items() if k != "record_sha256"}
+        calc_hash = _wal_record_sha256(body)
+        if got_hash != calc_hash:
+            return False, count, f"line {lineno}: record_sha256 mismatch"
+        expected_prev = got_hash
+        count += 1
+    return True, count, None
 
 
 @dataclass
@@ -211,7 +521,7 @@ class Strategy:
 
 
 class XenoPersistentEngine:
-    """Deadline-driven Persistent Mode runtime backed by XL-compiled C99 kernels."""
+    """Deadline-driven Persistent Mode v2.0 runtime backed by XL C99 kernels & XVM v5."""
 
     def __init__(
         self,
@@ -222,7 +532,11 @@ class XenoPersistentEngine:
         explore_c: float = 1.4142135623730951,
         max_plateau: int = 6,
         arena_slots: int = ARENA_SLOTS,
+        ram_budget_bytes: int = DEFAULT_RAM_BUDGET_BYTES,
         decay: float = 0.05,
+        falsifier: Optional[FalsifierOracle] = None,
+        safety_margin_s: float = 0.0,
+        risk_penalty: float = 0.05,
         journal_path: Optional[str | Path] = None,
         prior_elapsed_s: float = 0.0,
         build_dir: Optional[Path] = None,
@@ -240,8 +554,20 @@ class XenoPersistentEngine:
         self.explore_c = float(explore_c)
         self.max_plateau = int(max_plateau)
         self.max_arena_slots = max(2, min(ARENA_SLOTS, int(arena_slots)))
+        self.ram_budget_bytes = int(ram_budget_bytes)
         self.decay = float(decay)
+        self.falsifier = falsifier
+        self.safety_margin_s = max(0.0, float(safety_margin_s))
+        self.risk_penalty = float(risk_penalty)
         self.journal_path = Path(journal_path) if journal_path is not None else None
+
+        self.xvm_arena = XVMPersistentArena(
+            self.lib,
+            max_slots=self.max_arena_slots,
+            ram_budget_bytes=self.ram_budget_bytes,
+            decay=self.decay,
+        )
+        self.pareto_frontier = ParetoFrontierArchive(self.lib)
 
         self.rewards = [0.0] * N_STRAT
         self.visits = [0] * N_STRAT
@@ -249,16 +575,25 @@ class XenoPersistentEngine:
         self.plateau_steps = 0
         self.accepted_steps = 0
         self.rejected_steps = 0
-        self.evictions = 0
         self.safe_landed = False
         self.score_history: List[float] = []
+        self.step_ewma_s: float = 0.0
+        self.last_restart_temp: float = 0.0
+        self.falsifier_failures: List[str] = []
+        self._last_wal_sha256: str = GENESIS_WAL_SHA
 
         self.champion_score: float = -1.0e30
         self.champion_cost: float = 1.0e30
         self.champion_payload: Any = None
         self.champion_sha256: Optional[str] = None
-        self.arena: List[ArenaSlot] = []
-        self._next_slot_id = 0
+
+    @property
+    def arena(self) -> List[ArenaSlot]:
+        return self.xvm_arena.hot
+
+    @property
+    def evictions(self) -> int:
+        return self.xvm_arena.evictions
 
     def clock_phase(self, elapsed_s: float) -> int:
         return int(
@@ -267,6 +602,38 @@ class XenoPersistentEngine:
                 float(self.deadline_s),
                 int(self.plateau_steps),
                 int(self.max_plateau),
+            )
+        )
+
+    def should_launch_step(self, elapsed_s: float) -> bool:
+        return bool(
+            self.lib.xl_persistent_should_launch_step_i32(
+                float(elapsed_s),
+                float(self.deadline_s),
+                float(self.step_ewma_s),
+                float(self.safety_margin_s),
+            )
+        )
+
+    def restart_temp(self, progress: float) -> float:
+        return float(
+            self.lib.xl_persistent_restart_temp_f64(
+                int(self.plateau_steps),
+                int(self.max_plateau),
+                float(progress),
+            )
+        )
+
+    def branch_score(
+        self, score: float, cost: float, tests_ok: bool, risk_penalty: Optional[float] = None
+    ) -> float:
+        rp = self.risk_penalty if risk_penalty is None else float(risk_penalty)
+        return float(
+            self.lib.xl_persistent_branch_score_f64(
+                float(score),
+                float(cost),
+                rp,
+                1 if tests_ok else 0,
             )
         )
 
@@ -304,24 +671,7 @@ class XenoPersistentEngine:
         return float(self.lib.xl_persistent_stagnation_slope_f64(h_arr, int(len(tail))))
 
     def pick_eviction_victim(self, elapsed_s: float) -> int:
-        n = len(self.arena)
-        if n == 0:
-            return -1
-        ages = [max(0.0, float(elapsed_s - s.created_elapsed_s)) for s in self.arena]
-        deltas = [float(s.score_delta) for s in self.arena]
-        pins = [1 if s.pinned else 0 for s in self.arena]
-        ages += [0.0] * (ARENA_SLOTS - n)
-        deltas += [0.0] * (ARENA_SLOTS - n)
-        pins += [1] * (ARENA_SLOTS - n)
-        return int(
-            self.lib.xl_persistent_xvm_arena_evict_i32(
-                (ctypes.c_float * ARENA_SLOTS)(*ages),
-                (ctypes.c_float * ARENA_SLOTS)(*deltas),
-                (ctypes.c_int32 * ARENA_SLOTS)(*pins),
-                int(n),
-                float(self.decay),
-            )
-        )
+        return self.xvm_arena._pick_eviction_victim(elapsed_s)
 
     def remaining_iters(self, elapsed_s: float, avg_step_s: float) -> float:
         return float(
@@ -340,42 +690,128 @@ class XenoPersistentEngine:
         elapsed_s: float,
         *,
         pin: bool = False,
-    ) -> None:
-        if pin:
-            for s in self.arena:
-                s.pinned = False
-        if len(self.arena) >= self.max_arena_slots:
-            victim = self.pick_eviction_victim(elapsed_s)
-            if victim >= 0:
-                self.arena.pop(victim)
-                self.evictions += 1
-        sha = _payload_sha256(payload)
-        self._next_slot_id += 1
-        self.arena.append(
-            ArenaSlot(
-                slot_id=self._next_slot_id,
-                label=label,
-                score=float(score),
-                cost=float(cost),
-                score_delta=float(delta),
-                payload=payload,
-                sha256=sha,
-                created_elapsed_s=float(elapsed_s),
-                pinned=pin,
-            )
+    ) -> ArenaSlot:
+        return self.xvm_arena.put(
+            label, score, cost, delta, payload, elapsed_s, pin=pin
         )
 
     def _append_wal(self, rec: Dict[str, Any]) -> None:
         if self.journal_path is None:
             return
         self.journal_path.parent.mkdir(parents=True, exist_ok=True)
+        chained = dict(rec)
+        chained["prev_sha256"] = self._last_wal_sha256
+        rec_hash = _wal_record_sha256(chained)
+        chained["record_sha256"] = rec_hash
+        self._last_wal_sha256 = rec_hash
         with self.journal_path.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(rec, separators=(",", ":")) + "\n")
+            f.write(json.dumps(chained, separators=(",", ":")) + "\n")
 
     def verify_champion(self) -> bool:
         if self.champion_sha256 is None:
             return False
-        return _payload_sha256(self.champion_payload) == self.champion_sha256
+        if _payload_sha256(self.champion_payload) != self.champion_sha256:
+            return False
+        if self.falsifier is not None:
+            ok, failures = self.falsifier.evaluate(
+                self.champion_payload, self.champion_score, self.champion_cost
+            )
+            if not ok:
+                self.falsifier_failures = failures
+                return False
+        return True
+
+    def _check_candidate(self, payload: Any, score: float, cost: float, tests_ok: bool) -> Tuple[bool, List[str]]:
+        if not tests_ok:
+            return False, ["strategy_tests_ok=False"]
+        if self.falsifier is not None:
+            ok, failures = self.falsifier.evaluate(payload, score, cost)
+            if not ok:
+                self.falsifier_failures = failures
+                return False, failures
+        return True, []
+
+    def run_tournament_round(
+        self,
+        branch_strategies: Optional[List[Strategy]] = None,
+        *,
+        risk_penalty: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        """Run isolated speculative branches from deepcopy(champion) and commit only the winner."""
+        branches = self.strategies if branch_strategies is None else list(branch_strategies)
+        if not branches:
+            raise ValueError("At least one branch strategy is required")
+        ck = self.clock.clock()
+        phase_name = PHASE_NAMES[self.clock_phase(ck["elapsed_s"])]
+
+        results: List[Dict[str, Any]] = []
+        best_idx = -1
+        best_bscore = -1.0e30
+        best_bundle: Optional[Tuple[Strategy, float, float, Any, bool, List[str]]] = None
+
+        for idx, strat in enumerate(branches):
+            snapshot = copy.deepcopy(self.champion_payload)
+            cand_score, cand_cost, cand_payload, raw_ok = strat.fn(
+                self.total_steps, phase_name, snapshot
+            )
+            ok, failures = self._check_candidate(cand_payload, cand_score, cand_cost, raw_ok)
+            bscore = self.branch_score(cand_score, cand_cost, ok, risk_penalty=risk_penalty)
+            results.append(
+                {
+                    "branch": strat.name,
+                    "score": float(cand_score),
+                    "cost": float(cand_cost),
+                    "ok": ok,
+                    "failures": failures,
+                    "branch_score": bscore,
+                }
+            )
+            if ok and bscore > best_bscore:
+                best_bscore = bscore
+                best_idx = idx
+                best_bundle = (strat, float(cand_score), float(cand_cost), cand_payload, ok, failures)
+
+        self.total_steps += 1
+        committed = False
+        verdict_name = "REJECT"
+        if best_bundle is not None:
+            w_strat, w_score, w_cost, w_payload, w_ok, _ = best_bundle
+            prev_best = self.champion_score
+            verdict = self.pareto_accept(w_score, w_cost, w_ok)
+            verdict_name = ACCEPT_NAMES[verdict]
+            delta = float(w_score - prev_best) if prev_best > -1.0e29 else w_score
+            ck_after = self.clock.clock()
+            if verdict > 0:
+                self.champion_score = w_score
+                self.champion_cost = w_cost
+                self.champion_payload = copy.deepcopy(w_payload)
+                self.champion_sha256 = _payload_sha256(self.champion_payload)
+                self.accepted_steps += 1
+                self.plateau_steps = 0
+                slot = self._record_arena(
+                    w_strat.name, w_score, w_cost, max(0.0, delta), self.champion_payload, ck_after["elapsed_s"], pin=True
+                )
+                self.pareto_frontier.add(w_score, w_cost, w_strat.name, slot.sha256, slot.slot_id)
+                committed = True
+            else:
+                self.rejected_steps += 1
+                self.plateau_steps += 1
+                slot = self._record_arena(
+                    w_strat.name, w_score, w_cost, delta, w_payload, ck_after["elapsed_s"], pin=False
+                )
+                self.pareto_frontier.add(w_score, w_cost, w_strat.name, slot.sha256, slot.slot_id)
+        else:
+            self.rejected_steps += 1
+            self.plateau_steps += 1
+
+        self.score_history.append(self.champion_score)
+        return {
+            "winner": branches[best_idx].name if best_idx >= 0 else None,
+            "winner_branch_score": best_bscore if best_idx >= 0 else None,
+            "committed": committed,
+            "verdict": verdict_name,
+            "branches": results,
+        }
 
     def run(
         self,
@@ -393,23 +829,34 @@ class XenoPersistentEngine:
             if phase == 4:  # STOP
                 break
             if phase == 3 and self.safe_landed:
-                # Hold verified champion during final SAFE_LAND window.
                 break
+            if self.safety_margin_s > 0.0 and self.step_ewma_s > 0.0:
+                if not self.should_launch_step(ck["elapsed_s"]):
+                    break
 
             phase_name = PHASE_NAMES[phase]
-            explore_boost = 1.5 if phase == 0 else (0.5 if phase == 2 else 1.0)
+            temp = self.restart_temp(ck["progress"])
+            self.last_restart_temp = temp
+            base_boost = 1.5 if phase == 0 else (0.5 if phase == 2 else 1.0)
+            explore_boost = base_boost + temp
             arm_idx = self.select_arm(explore_boost=explore_boost)
             strat = self.strategies[arm_idx]
 
-            cand_score, cand_cost, cand_payload, tests_ok = strat.fn(
+            t_step0 = time.monotonic()
+            cand_score, cand_cost, cand_payload, raw_ok = strat.fn(
                 self.total_steps, phase_name, self.champion_payload
             )
+            step_dt = max(0.0, time.monotonic() - t_step0)
+            self.step_ewma_s = (
+                step_dt if self.total_steps == 0 else (0.7 * self.step_ewma_s + 0.3 * step_dt)
+            )
+
+            tests_ok, _fails = self._check_candidate(cand_payload, cand_score, cand_cost, raw_ok)
             prev_best = self.champion_score
             verdict = self.pareto_accept(cand_score, cand_cost, tests_ok)
             accepted = verdict > 0
             delta = float(cand_score - prev_best) if prev_best > -1.0e29 else float(cand_score)
 
-            # Bounded reward in [0, 1] for stable UCB1 across scales.
             if accepted:
                 reward = 1.0 if verdict == 1 else (0.85 if verdict == 2 else 0.7)
             elif tests_ok:
@@ -429,7 +876,7 @@ class XenoPersistentEngine:
                 self.champion_sha256 = _payload_sha256(cand_payload)
                 self.accepted_steps += 1
                 self.plateau_steps = 0
-                self._record_arena(
+                slot = self._record_arena(
                     strat.name,
                     cand_score,
                     cand_cost,
@@ -438,11 +885,12 @@ class XenoPersistentEngine:
                     ck_after["elapsed_s"],
                     pin=True,
                 )
+                self.pareto_frontier.add(cand_score, cand_cost, strat.name, slot.sha256, slot.slot_id)
             else:
                 self.rejected_steps += 1
                 self.plateau_steps += 1
                 if tests_ok:
-                    self._record_arena(
+                    slot = self._record_arena(
                         strat.name,
                         cand_score,
                         cand_cost,
@@ -451,6 +899,7 @@ class XenoPersistentEngine:
                         ck_after["elapsed_s"],
                         pin=False,
                     )
+                    self.pareto_frontier.add(cand_score, cand_cost, strat.name, slot.sha256, slot.slot_id)
 
             self.score_history.append(self.champion_score)
             self._append_wal(
@@ -471,6 +920,7 @@ class XenoPersistentEngine:
                     "rewards": list(self.rewards),
                     "visits": list(self.visits),
                     "plateau_steps": self.plateau_steps,
+                    "restart_temp": temp,
                     "elapsed_s": ck_after["elapsed_s"],
                 }
             )
@@ -478,7 +928,6 @@ class XenoPersistentEngine:
                 self.safe_landed = True
                 break
 
-        # Guaranteed SAFE_LAND integrity check before exit.
         self.safe_landed = True
         summary = self.summary()
         summary["wall_s"] = max(0.0, time.monotonic() - t_start)
@@ -486,6 +935,7 @@ class XenoPersistentEngine:
         if on_safe_land is not None:
             on_safe_land(summary)
         self._append_wal({"type": "safe_land", **summary})
+        summary["wal_head_sha256"] = self._last_wal_sha256
         return summary
 
     @classmethod
@@ -494,14 +944,22 @@ class XenoPersistentEngine:
         journal_path: str | Path,
         deadline: float | str,
         strategies: List[Strategy],
+        *,
+        verify_chain: bool = True,
         **kwargs: Any,
     ) -> "XenoPersistentEngine":
-        """Reconstruct state from JSONL WAL and resume with preserved champion & elapsed time."""
+        """Verify WAL chain (optional, default True) and reconstruct state to resume."""
         jp = Path(journal_path)
+        if verify_chain:
+            ok, _n, err = verify_wal_chain(jp)
+            if not ok:
+                raise ValueError(f"WAL hash chain verification failed: {err}")
+
         prior_elapsed = 0.0
         last_step: Optional[Dict[str, Any]] = None
         last_payload: Any = None
         last_sha: Optional[str] = None
+        last_wal_sha: str = GENESIS_WAL_SHA
         score_hist: List[float] = []
         accepted = 0
         rejected = 0
@@ -510,6 +968,8 @@ class XenoPersistentEngine:
             if not line.strip():
                 continue
             rec = json.loads(line)
+            if rec.get("record_sha256"):
+                last_wal_sha = str(rec["record_sha256"])
             if rec.get("type") == "step":
                 last_step = rec
                 prior_elapsed = float(rec.get("elapsed_s", prior_elapsed))
@@ -528,6 +988,7 @@ class XenoPersistentEngine:
             prior_elapsed_s=prior_elapsed,
             **kwargs,
         )
+        eng._last_wal_sha256 = last_wal_sha
         if last_step is not None:
             eng.total_steps = int(last_step["step"])
             eng.rewards = [float(x) for x in last_step["rewards"]]
@@ -541,7 +1002,7 @@ class XenoPersistentEngine:
             eng.champion_payload = last_payload
             eng.champion_sha256 = last_sha
             if last_payload is not None:
-                eng._record_arena(
+                slot = eng._record_arena(
                     "resumed_champion",
                     eng.champion_score,
                     eng.champion_cost,
@@ -549,6 +1010,9 @@ class XenoPersistentEngine:
                     last_payload,
                     prior_elapsed,
                     pin=True,
+                )
+                eng.pareto_frontier.add(
+                    eng.champion_score, eng.champion_cost, "resumed_champion", slot.sha256, slot.slot_id
                 )
         return eng
 
@@ -561,10 +1025,16 @@ class XenoPersistentEngine:
             "rejected_steps": self.rejected_steps,
             "evictions": self.evictions,
             "arena_used": len(self.arena),
+            "xvm_stats": self.xvm_arena.stats(),
+            "pareto_frontier_size": len(self.pareto_frontier.entries),
             "champion_score": self.champion_score,
             "champion_cost": self.champion_cost,
             "champion_sha256": self.champion_sha256,
             "stagnation_slope": self.stagnation_slope(),
+            "restart_temp": self.last_restart_temp,
+            "step_ewma_s": self.step_ewma_s,
+            "falsifier_failures": list(self.falsifier_failures),
+            "wal_head_sha256": self._last_wal_sha256,
             "elapsed_s": ck["elapsed_s"],
             "deadline_s": ck["deadline_s"],
             "progress": ck["progress"],
@@ -589,7 +1059,7 @@ def _demo(deadline: str) -> int:
     strategies = [
         _make_arm("naive_scan", 0.50, 2.0, 0.0),
         _make_arm("spear_slab_fast", 0.82, 0.9, 0.05),
-        _make_arm("broken_regression", 0.99, 0.5, 0.90),  # mostly fails strict gate
+        _make_arm("broken_regression", 0.99, 0.5, 0.90),
         _make_arm("sam_look_tree", 0.78, 1.0, 0.02),
     ]
     eng = XenoPersistentEngine(deadline=deadline, strategies=strategies, arena_slots=6)
@@ -599,7 +1069,7 @@ def _demo(deadline: str) -> int:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Native Xeno-lang XL Persistent Mode runner")
+    ap = argparse.ArgumentParser(description="Native Xeno-lang XL Persistent Mode v2.0 runner")
     ap.add_argument("--deadline", default="0.25s", help="Deadline (e.g. 24h, 30m, 10s, 250ms)")
     ap.add_argument("--demo", action="store_true", help="Run demo loop with UCB1 & Pareto gate")
     args = ap.parse_args()

@@ -111,7 +111,7 @@ KEYWORDS = {
 # The only attributes the compiler understands; anything else is a typo.
 ATTRS = {
     "export", "inline", "align", "stream",
-    "spear_fast", "parallel_det", "verify_freivalds",
+    "spear_fast", "parallel_det", "verify_freivalds", "persistent",
 }
 
 # Names XL would emit verbatim into C, so they cannot be identifiers.
@@ -615,6 +615,8 @@ class Parser:
             raise XLError("@parallel_det takes at most 1 integer argument (shards)", tok.line, tok.col)
         if "verify_freivalds" in attrs and len(attrs["verify_freivalds"]) not in (0, 3):
             raise XLError("@verify_freivalds takes 0 args (2D tensors) or 3 args (M, K, N)", tok.line, tok.col)
+        if "persistent" in attrs and len(attrs["persistent"]) > 1:
+            raise XLError("@persistent takes at most 1 numeric argument (deadline_s)", tok.line, tok.col)
         self.expect("fn")
         name = self.expect_id()
         generics = self.parse_generics()
@@ -2205,6 +2207,17 @@ class Codegen:
             raise XLError("@verify_freivalds dimensions must be positive integers", fn.line, fn.col)
         return (cn, an, bn, m, k, n)
 
+    def _persistent_deadline(self, fn: Fn) -> Optional[float]:
+        if "persistent" not in fn.attrs:
+            return None
+        args = fn.attrs["persistent"]
+        if len(args) == 0:
+            return 86400.0
+        val = self.ck.eval_const(args[0])
+        if not isinstance(val, (int, float)) or isinstance(val, bool) or float(val) <= 0.0:
+            raise XLError("@persistent deadline_s must be a positive number", fn.line, fn.col)
+        return float(val)
+
     def _emit_freivalds_check(self) -> None:
         if self._freivalds_info is None:
             return
@@ -2219,6 +2232,9 @@ class Codegen:
         if params is None or ret is None:
             params, ret = self.ck.fns[fn.name]
         name = cname or fn.name
+        deadline = self._persistent_deadline(fn)
+        if deadline is not None:
+            self.emit(f"#define XL_PERSISTENT_{name.upper()}_DEADLINE_S {deadline:.6g}")
         sig = ", ".join(self.param_decl(n, t) for n, t in params) or "void"
         quals = "XL_EXPORT " if "export" in fn.attrs else "static inline "
         self.emit(f"{quals}{self.ctype(ret)} xl_{name}({sig}) {{")
@@ -3788,6 +3804,9 @@ def generate(prog: Program) -> tuple[str, list[dict[str, Any]]]:
         }
         if getattr(d, "file", None):
             e["module"] = os.path.splitext(os.path.basename(d.file))[0]
+        if "persistent" in d.attrs:
+            p_deadline = c._persistent_deadline(d)
+            e["persistent"] = {"deadline_s": p_deadline}
         return e
 
     for d in prog.decls:
