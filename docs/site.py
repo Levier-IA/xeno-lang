@@ -28,6 +28,8 @@ PAGES = [
     ("FASTSLOT_PASS.md", "Fastslot pass"),
     ("RELEASE_v1.0.md", "Release notes v1.0"),
     ("RELEASE_v0.1.md", "Release notes v0.1"),
+    ("PERSISTENT_MODE_AND_XVM_MAP.md", "Persistent Mode & XVM Map"),
+    ("CI.md", "CI & Verification"),
 ]
 
 STYLE = """

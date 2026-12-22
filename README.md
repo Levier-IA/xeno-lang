@@ -208,12 +208,26 @@ Deadline-driven optimization runtime native to XL (wall-clock deadline, no fixed
 
 Reproduce: `pytest tests/test_persistent_mode.py -v` (`12/12 PASS`) and `python tools/persistent_runner.py --demo --deadline 0.25s`.
 
+### State-Gated Model Specializer (`c63975a`)
+
+Clean-room governance workflow inspired by `arXiv:2612.25603v2`:
+
+- **4 `@export` native XL kernels** (`tests/specializer_gates.xl`): `spec_stage_gate_i32`, `spec_select_metric_i32`, `spec_baseline_retain_f64`, and `spec_route_strategy_i32` (exact `f64` ratios avoiding `xlc.py`'s `f` literal suffix).
+- **Pipeline & adversarial gates** (`tools/state_gated_specializer.py`, `tests/test_state_gated_specializer.py`): `StateGatedPipeline` locked by disk SHA-256 artifacts, `EvidenceGroundingAuditor`, `BaselineRetentionGate`, `check_entity_disjoint`, and 3-persona `AdversarialPersonaHarness` (`17/17` attacks blocked). `26/26` pytest PASS (`14` specializer + `12` persistent); Shift-Left `errors=0 warnings=0`.
+
+### `SimpleLoop` XL Runtime, Autotuner & PDL Profiler (`7b77e49`)
+
+Clean-room looped-LLM compiler/runtime tooling inspired by `fscdc/SimpleLoop`:
+
+- **6 `@export` native XL kernels** (`tests/loop_runtime.xl`): `loop_depth_prefix_active_i32`, `loop_state_ckpt_rows_i64`, `loop_depth_head_choose_i32`, `loop_curriculum_prob_f64`, `loop_rank_override_i32`, and `loop_pdl_exclusive_us_f64` (zero warnings under `gcc -O2 -shared -fPIC -Wall -Wextra -Werror`).
+- **Python runtime** (`tools/loop_autotuner.py`, `tests/test_loop_runtime.py`): DP-synchronized SHA-256 `(seed, step, micro)` `DepthPolicy` family (`Fixed`, `Uniform`, `Categorical`, `PoissonLognormal`, `Curriculum`, `Schedule`, `RankOverride`, `parse_depth_spec`), `probe_hardware`, `AutotuneCache` keyed by hardware fingerprint + ABI `0x00040101u` (explicit args always override), `PDLCriticalPathProfiler`, and `ScaleRLTConsistencyGate`. `38/38` pytest PASS; Shift-Left `errors=0 warnings=0`.
+
 ## Honest Limits
 
 - **WGSL reduction backend (`#38`)**: single-workgroup reduction stays 23–37× slower than CPU on integrated GPUs until cross-workgroup reduction lands.
 - **CI runner noise & equal-flags comparisons**: single-round CI reports `0%` spread tautologically; 3-round Linux Xeon re-runs measure `~7%` median spread. See the caveats above under [Dashboard](#dashboard).
 - **`spear_fast` vs `xl_exact`**: pure-ALU `spear_fast_*` activations are algebraic approximations (e.g. shifted ReLUs in `XVM v4`), not drop-in bit-exact replacements for `libm` / `xl_exact`.
-- **Persistent Mode outer loop**: the 10 decision/eviction/guard kernels execute in XL-compiled C99 via `ctypes`, while strategy dispatch, `zlib` slab storage, and JSONL WAL I/O are orchestrated in Python stdlib.
+- **Persistent Mode / Specializer / Loop Autotuner outer loops**: the exported decision, eviction, gate, checkpoint, and PDL kernels execute in XL-compiled C99 via `ctypes`, while orchestration, JSON cache persistence, `zlib` slab storage, and JSONL WAL/artifact I/O run in Python stdlib.
 
 ## XENO Ecosystem
 
