@@ -6,6 +6,14 @@ Regenerate with `python docs/ci_runs.py` (needs `gh`).
 
 | Workflow | Result | Trigger | Commit | Elapsed | Run |
 |---|---|---|---|---|---|
+| Shift-Left Gate | [PASS] | push | `7b77e49` | — | [50974692105](https://github.com/bahira/xeno-lang/actions/runs/50974692105) |
+| XL Auto-Improve & Parity Loop | [PASS] | push | `7b77e49` | — | [50974691751](https://github.com/bahira/xeno-lang/actions/runs/50974691751) |
+| CI | [PASS] | push | `7b77e49` | — | [50974691572](https://github.com/bahira/xeno-lang/actions/runs/50974691572) |
+| sanitizers | [PASS] | push | `7b77e49` | — | [50974691608](https://github.com/bahira/xeno-lang/actions/runs/50974691608) |
+| Shift-Left Gate | [PASS] | push | `c63975a` | — | [50966556151](https://github.com/bahira/xeno-lang/actions/runs/50966556151) |
+| XL Auto-Improve & Parity Loop | [PASS] | push | `c63975a` | — | [50966555840](https://github.com/bahira/xeno-lang/actions/runs/50966555840) |
+| CI | [PASS] | push | `c63975a` | — | [50966555781](https://github.com/bahira/xeno-lang/actions/runs/50966555781) |
+| sanitizers | [PASS] | push | `c63975a` | — | [50966555821](https://github.com/bahira/xeno-lang/actions/runs/50966555821) |
 | Shift-Left Gate | [PASS] | push | `1c4db0b` | 40s | [50963210629](https://github.com/bahira/xeno-lang/actions/runs/50963210629) |
 | XL Auto-Improve & Parity Loop | [PASS] | push | `1c4db0b` | 1m07s | [50963210157](https://github.com/bahira/xeno-lang/actions/runs/50963210157) |
 | CI | [PASS] | push | `1c4db0b` | 2m00s | [50963210131](https://github.com/bahira/xeno-lang/actions/runs/50963210131) |

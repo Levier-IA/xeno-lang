@@ -18,13 +18,13 @@
 </p>
 
 A small, statically shaped, AI-native language that compiles to C99.
-This is **v1.4.2**: a real compiler and runtime, a 79-kernel parity/benchmark suite (77 archived kernels plus `online_evict_step` and `decode_hist_softmax_f64`), CUDA / WGSL code generation, and a tiny decoder-only Transformer with incremental K/V-cache inference. GPU execution measurements are documented separately with their hardware and verification limits.
+This is **v1.6.0**: a real compiler and runtime with AVX-512F / `vpternlogd`, `@spear_fast`, `@parallel_det`, `@verify_freivalds`, Ternary SIMD & multi-sum, Persistent Mode v2.0 (`@persistent`, `XVM v5`), State-Gated Model Specializer, `SimpleLoop` runtime/autotuner, a 79-kernel parity/benchmark suite (77 archived kernels plus `online_evict_step` and `decode_hist_softmax_f64`), CUDA / WGSL code generation, and a tiny decoder-only Transformer with incremental K/V-cache inference. GPU execution measurements are documented separately with their hardware and verification limits.
 
 ## Quick start
 
 ```
 pip install xl-lang                     # or `pip install -e .` from a checkout
-xlc --version                           # xlc 1.4.2
+xlc --version                           # xlc 1.6.0
 xlc tests/smoke.xl -o smoke.c --manifest smoke.json
 gcc -O3 -mavx2 -mfma -std=c11 -I runtime smoke.c -lm -o smoke
 python examples/build.py hello          # compile, link and run examples/hello.xl
@@ -172,7 +172,7 @@ Merged in [PR #48](https://github.com/bahira/xeno-lang/pull/48) (`f58e013`, 6/6 
 
 ```mermaid
 flowchart LR
-  Src["XL Source (.xl)<br/>ternlog.xl / kan.xl"] --> XLC["xlc Compiler v1.4.2"]
+  Src["XL Source (.xl)<br/>ternlog.xl / kan.xl"] --> XLC["xlc Compiler v1.6.0"]
   XLC --> C99["C99 + Runtime Dispatch<br/>AVX-512 vpternlogd / AVX2"]
   XLC --> CUDA["CUDA PTX lop3.b32<br/>(__CUDA_ARCH__ >= 500)"]
   XLC --> WGSL["WGSL Compute Helper"]
@@ -185,7 +185,7 @@ flowchart LR
 | :--- | :--- | :--- |
 | **`M3` `XL-TERNLOG`** | **`116.43 GSamples/s`** (`22.51 ms`, **`1.74×`** vs scalar `66.87 GS/s`, **`1.14×`** vs AVX2 `102.25 GS/s`) | Runtime-dispatched AVX-512 `vpternlogd` (`256/256 imm8` PASS, `0 B` weights), CUDA PTX `lop3.b32` (`nvcc sm_75` CI), WGSL helper |
 | **`M10` `XPv4-ADAPTIVE`** | Needles **`20.5×–43.0×`** (`SOA3`, `98.4–99.7%` pruned); Gaussian/uniform **`0.84×–0.96×`** (`FLAT`) | ABI `0x00040101u`, MD5 `10b5527a...` identical across `xeno`, `xeno-lang`, `SpearVM`; `100%` exact + Freivalds PASS |
-| **Wheel `1.4.2` & Tools** | `xl_gsub_compiler.py`: **`888 B .otf`**, **`103 551 inputs/s`** | Includes `xl_v04_bucket_xpv4.h`, `ternlog.xl`, `kan.xl`, `xenopy.py`, `xpv4py.py`, `build_libxl.py`, `tools/xl_to_pdf_type4.py` |
+| **Wheel (`1.4.2` → `1.6.0`) & Tools** | `xl_gsub_compiler.py`: **`888 B .otf`**, **`103 551 inputs/s`** | Includes `xl_v04_bucket_xpv4.h`, `ternlog.xl`, `kan.xl`, `xenopy.py`, `xpv4py.py`, `build_libxl.py`, `tools/xl_to_pdf_type4.py` |
 
 ### Fair Same-Algorithm Benchmark (11 Kernels, 3 Rounds, GCC 13.3 — Geomean `1.36×`)
 
@@ -208,12 +208,26 @@ Deadline-driven optimization runtime native to XL (wall-clock deadline, no fixed
 
 Reproduce: `pytest tests/test_persistent_mode.py -v` (`12/12 PASS`) and `python tools/persistent_runner.py --demo --deadline 0.25s`.
 
+### State-Gated Model Specializer (`c63975a`)
+
+Clean-room governance workflow inspired by `arXiv:2612.25603v2`:
+
+- **4 `@export` native XL kernels** (`tests/specializer_gates.xl`): `spec_stage_gate_i32`, `spec_select_metric_i32`, `spec_baseline_retain_f64`, and `spec_route_strategy_i32` (exact `f64` ratios avoiding `xlc.py`'s `f` literal suffix).
+- **Pipeline & adversarial gates** (`tools/state_gated_specializer.py`, `tests/test_state_gated_specializer.py`): `StateGatedPipeline` locked by disk SHA-256 artifacts, `EvidenceGroundingAuditor`, `BaselineRetentionGate`, `check_entity_disjoint`, and 3-persona `AdversarialPersonaHarness` (`17/17` attacks blocked). `26/26` pytest PASS (`14` specializer + `12` persistent); Shift-Left `errors=0 warnings=0`.
+
+### `SimpleLoop` XL Runtime, Autotuner & PDL Profiler (`7b77e49`)
+
+Clean-room looped-LLM compiler/runtime tooling inspired by `fscdc/SimpleLoop`:
+
+- **6 `@export` native XL kernels** (`tests/loop_runtime.xl`): `loop_depth_prefix_active_i32`, `loop_state_ckpt_rows_i64`, `loop_depth_head_choose_i32`, `loop_curriculum_prob_f64`, `loop_rank_override_i32`, and `loop_pdl_exclusive_us_f64` (zero warnings under `gcc -O2 -shared -fPIC -Wall -Wextra -Werror`).
+- **Python runtime** (`tools/loop_autotuner.py`, `tests/test_loop_runtime.py`): DP-synchronized SHA-256 `(seed, step, micro)` `DepthPolicy` family (`Fixed`, `Uniform`, `Categorical`, `PoissonLognormal`, `Curriculum`, `Schedule`, `RankOverride`, `parse_depth_spec`), `probe_hardware`, `AutotuneCache` keyed by hardware fingerprint + ABI `0x00040101u` (explicit args always override), `PDLCriticalPathProfiler`, and `ScaleRLTConsistencyGate`. `38/38` pytest PASS; Shift-Left `errors=0 warnings=0`.
+
 ## Honest Limits
 
 - **WGSL reduction backend (`#38`)**: single-workgroup reduction stays 23–37× slower than CPU on integrated GPUs until cross-workgroup reduction lands.
 - **CI runner noise & equal-flags comparisons**: single-round CI reports `0%` spread tautologically; 3-round Linux Xeon re-runs measure `~7%` median spread. See the caveats above under [Dashboard](#dashboard).
 - **`spear_fast` vs `xl_exact`**: pure-ALU `spear_fast_*` activations are algebraic approximations (e.g. shifted ReLUs in `XVM v4`), not drop-in bit-exact replacements for `libm` / `xl_exact`.
-- **Persistent Mode outer loop**: the 10 decision/eviction/guard kernels execute in XL-compiled C99 via `ctypes`, while strategy dispatch, `zlib` slab storage, and JSONL WAL I/O are orchestrated in Python stdlib.
+- **Persistent Mode / Specializer / Loop Autotuner outer loops**: the exported decision, eviction, gate, checkpoint, and PDL kernels execute in XL-compiled C99 via `ctypes`, while orchestration, JSON cache persistence, `zlib` slab storage, and JSONL WAL/artifact I/O run in Python stdlib.
 
 ## XENO Ecosystem
 
@@ -221,7 +235,7 @@ Reproduce: `pytest tests/test_persistent_mode.py -v` (`12/12 PASS`) and `python 
 | :--- | :--- | :--- |
 | **[`bahira/bahira.github.io`](https://github.com/bahira/bahira.github.io)** | Ecosystem Observatory Hub & Top 10 `M1`–`M10` Portal | **[bahira.github.io](https://bahira.github.io/)** |
 | **[`bahira/xeno`](https://github.com/bahira/xeno)** | Lossless `BF16` codec, `XPv4-ADAPTIVE`, `XENO-PTE`, `XENO-LAZARUS`, CUDA `sm_75+`, Lean 4 | **[bahira.github.io/xeno](https://bahira.github.io/xeno/)** |
-| **[`bahira/xeno-lang`](https://github.com/bahira/xeno-lang)** | `XL` v1.4.2 AI-native language → C99 / AVX-512 `vpternlogd` / CUDA `lop3` / WGSL | **[bahira.github.io/xeno-lang](https://bahira.github.io/xeno-lang/)** |
+| **[`bahira/xeno-lang`](https://github.com/bahira/xeno-lang)** | `XL` v1.6.0 AI-native language → C99 / AVX-512 `vpternlogd` / CUDA `lop3` / WGSL | **[bahira.github.io/xeno-lang](https://bahira.github.io/xeno-lang/)** |
 | **[`bahira/xeno-osfs`](https://github.com/bahira/xeno-osfs)** | Transparent compressed VFS (`LD_PRELOAD` / Win32 IAT), `XENO-PTE`, `XENO-LAZARUS`, `XVM` | **[bahira.github.io/xeno-osfs](https://bahira.github.io/xeno-osfs/)** |
 | **[`bahira/SpearVM`](https://github.com/bahira/SpearVM)** | CPU SIMD math, `SPUR-64` & `SPUR-TERNLOG` W^X JIT, `SPUR-KAN`, `XPv4` | **[bahira.github.io/SpearVM](https://bahira.github.io/SpearVM/)** |
 | **[`bahira/xeno-browser`](https://github.com/bahira/xeno-browser)** | Auto-hybrid browser, `PDF-SHIELD`, `GSUB-SHIELD`, `XMVP`, `H264-BIPRED-CNN` | **[bahira.github.io/xeno-browser](https://bahira.github.io/xeno-browser/)** |
