@@ -21,4 +21,4 @@ the MIT-licensed code, subject to the terms of the MIT License.
 For inquiries or sponsorship:
 
 - Ko-fi: https://ko-fi.com/bahira
-- Email: romain@xaartaz.com
+- Email: romain@levier-ia.fr
