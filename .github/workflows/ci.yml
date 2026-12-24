@@ -117,14 +117,19 @@ jobs:
     needs: test
     steps:
       - uses: actions/checkout@v4
-      - name: xeno-ci-guardian SIMD & Codec Integrity Suite
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: xeno-ci-guardian SIMD, Codec & v1.6 Integrity Suite
         run: |
-          echo '=== RUNNING XENO-CI-GUARDIANNING XENO-CI-GUARDIAN ==='
-          python -m pip install numpy
-          # Verify bit-exact round-trip for BF16 codecs
-          python tests/test_xeno.py --verify-lossless-codecs
-          # Verify SIMD execution across target ISAs
-          python tests/test_gpu_and_simd.py --enforce-all-isas
-          # Assert proof presence for exact pruning
-          python tests/test_autodiff.py --assert-prune-proofs
+          echo '=== RUNNING XENO-CI-GUARDIAN ==='
+          python -m pip install numpy pytest
+          # Verify bit-exact round-trip for XENO codecs
+          python tests/test_xeno.py -v
+          # Verify SIMD & GPU codegen execution
+          python tests/test_gpu_and_simd.py -v
+          # Verify autodiff gradcheck parity
+          python tests/test_autodiff.py -v
+          # Verify v1.6 AVX-512F, Persistent Mode, Specializer & Loop Runtime suites
+          python -m pytest -q tests/test_v15_avx512_synergies.py tests/test_v16_ternary_multisum.py tests/test_persistent_mode.py tests/test_state_gated_specializer.py tests/test_loop_runtime.py
         shell: bash
