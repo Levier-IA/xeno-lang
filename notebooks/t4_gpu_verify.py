@@ -174,6 +174,8 @@ def main() -> int:
     ap.add_argument("--emit-only", action="store_true",
                     help="generate the files and compile only the CPU reference")
     ap.add_argument("--out", default=None, help="output directory (default: a temp dir)")
+    ap.add_argument("--arch", default="sm_75",
+                    help="CUDA target arch for nvcc (e.g. sm_75, sm_80, sm_90, sm_121, native)")
     args = ap.parse_args()
 
     out = args.out or tempfile.mkdtemp(prefix="xl_gpu_verify_")
@@ -207,7 +209,7 @@ def main() -> int:
         print("[nvcc] not found: GPU part skipped (run this on the Colab T4 runtime)")
         return 0
     exe = os.path.join(out, "verify")
-    r = subprocess.run([nvcc, "-O3", "-arch=sm_75", "-std=c++17", drv_path, obj, "-o", exe],
+    r = subprocess.run([nvcc, "-O3", f"-arch={args.arch}", "-std=c++17", drv_path, obj, "-o", exe],
                        capture_output=True, text=True)
     if r.returncode:
         print("[nvcc] FAILED\n" + r.stdout + r.stderr)

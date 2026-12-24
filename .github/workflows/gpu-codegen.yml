@@ -43,7 +43,9 @@ jobs:
           docker run --rm -v "$PWD:/w" -w /w nvidia/cuda:12.4.0-devel-ubuntu22.04 bash -c "
             apt-get update -qq && apt-get install -y -qq python3 > /dev/null &&
             python3 tests/test_gpu_and_simd.py 2>&1 | tee gpu_verify.log &&
-            python3 notebooks/t4_gpu_verify.py --emit-only --out gpu_out 2>&1 | tee -a gpu_verify.log
+            python3 notebooks/t4_gpu_verify.py --emit-only --out gpu_out 2>&1 | tee -a gpu_verify.log &&
+            nvcc -O3 -std=c++17 -gencode arch=compute_80,code=sm_80 -gencode arch=compute_90,code=sm_90 -gencode arch=compute_90,code=compute_90 --ptxas-options=-v tools/reduce2pass.cu -o /tmp/xl_reduce2pass 2>&1 | tee -a gpu_verify.log &&
+            ls -lh /tmp/xl_reduce2pass
           "
       - name: Upload GPU codegen outputs
         if: always()
