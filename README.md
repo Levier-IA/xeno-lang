@@ -18,13 +18,13 @@
 </p>
 
 A small, statically shaped, AI-native language that compiles to C99.
-This is **v1.4.2**: a real compiler and runtime, a 79-kernel parity/benchmark suite (77 archived kernels plus `online_evict_step` and `decode_hist_softmax_f64`), CUDA / WGSL code generation, and a tiny decoder-only Transformer with incremental K/V-cache inference. GPU execution measurements are documented separately with their hardware and verification limits.
+This is **v1.6.0**: a real compiler and runtime with AVX-512F / `vpternlogd`, `@spear_fast`, `@parallel_det`, `@verify_freivalds`, Ternary SIMD & multi-sum, Persistent Mode v2.0 (`@persistent`, `XVM v5`), State-Gated Model Specializer, `SimpleLoop` runtime/autotuner, a 79-kernel parity/benchmark suite (77 archived kernels plus `online_evict_step` and `decode_hist_softmax_f64`), CUDA / WGSL code generation, and a tiny decoder-only Transformer with incremental K/V-cache inference. GPU execution measurements are documented separately with their hardware and verification limits.
 
 ## Quick start
 
 ```
 pip install xl-lang                     # or `pip install -e .` from a checkout
-xlc --version                           # xlc 1.4.2
+xlc --version                           # xlc 1.6.0
 xlc tests/smoke.xl -o smoke.c --manifest smoke.json
 gcc -O3 -mavx2 -mfma -std=c11 -I runtime smoke.c -lm -o smoke
 python examples/build.py hello          # compile, link and run examples/hello.xl
@@ -172,7 +172,7 @@ Merged in [PR #48](https://github.com/bahira/xeno-lang/pull/48) (`f58e013`, 6/6 
 
 ```mermaid
 flowchart LR
-  Src["XL Source (.xl)<br/>ternlog.xl / kan.xl"] --> XLC["xlc Compiler v1.4.2"]
+  Src["XL Source (.xl)<br/>ternlog.xl / kan.xl"] --> XLC["xlc Compiler v1.6.0"]
   XLC --> C99["C99 + Runtime Dispatch<br/>AVX-512 vpternlogd / AVX2"]
   XLC --> CUDA["CUDA PTX lop3.b32<br/>(__CUDA_ARCH__ >= 500)"]
   XLC --> WGSL["WGSL Compute Helper"]
@@ -185,7 +185,7 @@ flowchart LR
 | :--- | :--- | :--- |
 | **`M3` `XL-TERNLOG`** | **`116.43 GSamples/s`** (`22.51 ms`, **`1.74×`** vs scalar `66.87 GS/s`, **`1.14×`** vs AVX2 `102.25 GS/s`) | Runtime-dispatched AVX-512 `vpternlogd` (`256/256 imm8` PASS, `0 B` weights), CUDA PTX `lop3.b32` (`nvcc sm_75` CI), WGSL helper |
 | **`M10` `XPv4-ADAPTIVE`** | Needles **`20.5×–43.0×`** (`SOA3`, `98.4–99.7%` pruned); Gaussian/uniform **`0.84×–0.96×`** (`FLAT`) | ABI `0x00040101u`, MD5 `10b5527a...` identical across `xeno`, `xeno-lang`, `SpearVM`; `100%` exact + Freivalds PASS |
-| **Wheel `1.4.2` & Tools** | `xl_gsub_compiler.py`: **`888 B .otf`**, **`103 551 inputs/s`** | Includes `xl_v04_bucket_xpv4.h`, `ternlog.xl`, `kan.xl`, `xenopy.py`, `xpv4py.py`, `build_libxl.py`, `tools/xl_to_pdf_type4.py` |
+| **Wheel (`1.4.2` → `1.6.0`) & Tools** | `xl_gsub_compiler.py`: **`888 B .otf`**, **`103 551 inputs/s`** | Includes `xl_v04_bucket_xpv4.h`, `ternlog.xl`, `kan.xl`, `xenopy.py`, `xpv4py.py`, `build_libxl.py`, `tools/xl_to_pdf_type4.py` |
 
 ### Fair Same-Algorithm Benchmark (11 Kernels, 3 Rounds, GCC 13.3 — Geomean `1.36×`)
 
@@ -235,7 +235,7 @@ Clean-room looped-LLM compiler/runtime tooling inspired by `fscdc/SimpleLoop`:
 | :--- | :--- | :--- |
 | **[`bahira/bahira.github.io`](https://github.com/bahira/bahira.github.io)** | Ecosystem Observatory Hub & Top 10 `M1`–`M10` Portal | **[bahira.github.io](https://bahira.github.io/)** |
 | **[`bahira/xeno`](https://github.com/bahira/xeno)** | Lossless `BF16` codec, `XPv4-ADAPTIVE`, `XENO-PTE`, `XENO-LAZARUS`, CUDA `sm_75+`, Lean 4 | **[bahira.github.io/xeno](https://bahira.github.io/xeno/)** |
-| **[`bahira/xeno-lang`](https://github.com/bahira/xeno-lang)** | `XL` v1.4.2 AI-native language → C99 / AVX-512 `vpternlogd` / CUDA `lop3` / WGSL | **[bahira.github.io/xeno-lang](https://bahira.github.io/xeno-lang/)** |
+| **[`bahira/xeno-lang`](https://github.com/bahira/xeno-lang)** | `XL` v1.6.0 AI-native language → C99 / AVX-512 `vpternlogd` / CUDA `lop3` / WGSL | **[bahira.github.io/xeno-lang](https://bahira.github.io/xeno-lang/)** |
 | **[`bahira/xeno-osfs`](https://github.com/bahira/xeno-osfs)** | Transparent compressed VFS (`LD_PRELOAD` / Win32 IAT), `XENO-PTE`, `XENO-LAZARUS`, `XVM` | **[bahira.github.io/xeno-osfs](https://bahira.github.io/xeno-osfs/)** |
 | **[`bahira/SpearVM`](https://github.com/bahira/SpearVM)** | CPU SIMD math, `SPUR-64` & `SPUR-TERNLOG` W^X JIT, `SPUR-KAN`, `XPv4` | **[bahira.github.io/SpearVM](https://bahira.github.io/SpearVM/)** |
 | **[`bahira/xeno-browser`](https://github.com/bahira/xeno-browser)** | Auto-hybrid browser, `PDF-SHIELD`, `GSUB-SHIELD`, `XMVP`, `H264-BIPRED-CNN` | **[bahira.github.io/xeno-browser](https://bahira.github.io/xeno-browser/)** |

@@ -4,9 +4,11 @@ All notable changes to XL (Xeno-AI Language) are recorded here.
 Format: [Keep a Changelog](https://keepachangelog.com/), versions follow
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## [1.6.0] - 2026-12-24
 
 ### Added & Fixed
+- `ci` (`dc8b7f6`): integrated `xeno-ci-guardian` for automated verification.
+- `xlc.py` (`b89e348`, PR #53): **v1.6.0** AVX-512F codegen, `vpternlogd`, `@spear_fast`, `@parallel_det`, `@verify_freivalds`, Ternary SIMD (`_mm512_mask_mov_ps`), and multi-sum reductions.
 - `tests/loop_runtime.xl`, `tools/loop_autotuner.py`, `tests/test_loop_runtime.py` (`7b77e49`): added 6 `@export` native XL looped-LLM kernels (`loop_depth_prefix_active_i32`, `loop_state_ckpt_rows_i64`, `loop_depth_head_choose_i32`, `loop_curriculum_prob_f64`, `loop_rank_override_i32`, `loop_pdl_exclusive_us_f64`), DP-synchronized SHA-256 `DepthPolicy` classes, `probe_hardware`, ABI `0x00040101u` `AutotuneCache`, `PDLCriticalPathProfiler`, and `ScaleRLTConsistencyGate`. `38/38` pytest PASS, Shift-Left `errors=0 warnings=0`, CI `50974691572`, sanitizers `50974691608`, Shift-Left Gate `50974692105`, Auto-Improve `50974691751` green.
 - `tests/specializer_gates.xl`, `tools/state_gated_specializer.py`, `tests/test_state_gated_specializer.py` (`c63975a`): added 4 `@export` native XL Model Specializer governance kernels, `StateGatedPipeline`, `EvidenceGroundingAuditor`, `BaselineRetentionGate`, `check_entity_disjoint`, and 3-persona `AdversarialPersonaHarness` (`17/17` attacks blocked). `26/26` pytest PASS, Shift-Left `errors=0 warnings=0`, CI `50966555781`, sanitizers `50966555821`, Shift-Left Gate `50966556151`, Auto-Improve `50966555840` green.
 - `xlc.py`, `tests/persistent_engine.xl`, `tools/persistent_runner.py`, `tests/test_persistent_mode.py`, `docs/PERSISTENT_MODE_AND_XVM_MAP.md` (`1c4db0b`): added first-class `@persistent(deadline_s)` compiler attribute (C99 `#define` + JSON manifest), upgraded to 10 exported native XL Persistent Mode v2.0 kernels, added `XVMPersistentArena` (`XVM v5` `zlib` cold slabs + `SHA-256` restore + bounded hot RAM), `ParetoFrontierArchive`, exhaustive `FalsifierOracle`, isolated speculative branch tournament, horizon guard, plateau restart temperature, and `SHA-256` hash-chained JSONL WAL (`verify_wal_chain`). `80/80` pytest PASS (`12` `test_persistent_mode`, `65` `test_xlc`, `3` `test_dflash_tree`), Shift-Left `errors=0`, CI `50963210131` & sanitizers `50963210061` green.
